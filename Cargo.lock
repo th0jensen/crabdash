@@ -709,17 +709,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bless-pager"
-version = "0.1.0"
-source = "git+https://github.com/th0jensen/bless?rev=8ef280023d257af3cca5e325cf5b431f3e5369c6#8ef280023d257af3cca5e325cf5b431f3e5369c6"
-dependencies = [
- "anyhow",
- "indoc",
- "libc",
- "libghostty-vt",
-]
-
-[[package]]
 name = "block"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1383,7 +1372,6 @@ version = "0.1.6"
 dependencies = [
  "anyhow",
  "base64",
- "bless-pager",
  "crabdash-machines",
  "crabdash-services",
  "crabdash-utils",
