@@ -10,10 +10,12 @@ read with the same code as the desktop app's local machine.
 curl -fsSL https://raw.githubusercontent.com/th0jensen/crabdash/master/rex/install.sh | sh
 ```
 
-This installs `crabdash-tui` with cargo and [Bless](https://github.com/th0jensen/bless),
-the log pager, from its latest release into `~/.local/bin`. Only Rust is needed; on
-Linux, building also needs OpenSSL headers (`libssl-dev` or `openssl-devel`) and
-`pkg-config`. From a checkout: `cargo install --locked --path crates/tui`.
+This downloads prebuilt `crabdash-tui` and [Bless](https://github.com/th0jensen/bless),
+the log pager, into `~/.local/bin`. Releases cover macOS, Linux and Windows on x86-64 and
+ARM64; on Windows, download `crabdash-tui-<target>.zip` from the
+[releases](https://github.com/th0jensen/crabdash/releases). Without a release for the
+platform, the script builds with cargo (Linux also needs `libssl-dev` and `pkg-config`).
+From a checkout: `cargo install --locked --path crates/tui`.
 
 ## Use
 
@@ -52,7 +54,7 @@ amber.setup({
   plugins = {
     {
       "th0jensen/crabdash",
-      build = "sh rex/install.sh", -- installs crabdash-tui and Bless
+      build = "sh rex/install.sh", -- downloads crabdash-tui and Bless
       opts = { keys = { dashboard = "opt+space>c" } },
     },
   },
@@ -61,7 +63,7 @@ amber.setup({
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `bin` | `crabdash-tui` on PATH or in `~/.cargo/bin`, installed with `rex/install.sh` when missing | Command that runs crabdash-tui |
+| `bin` | `crabdash-tui` on PATH, in `~/.local/bin` or `~/.cargo/bin`, installed with `rex/install.sh` when missing | Command that runs crabdash-tui |
 | `keys` | none | Bindings by action: `dashboard`, `docker`, `disks`, `services`, `system`, `container_action`, `service_action` |
 
 Without Amber:

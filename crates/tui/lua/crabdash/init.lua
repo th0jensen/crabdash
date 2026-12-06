@@ -13,7 +13,7 @@
 --   dofile("/path/to/plugins/crabdash/init.lua").setup({ bin = { "/path/to/crabdash-tui" } })
 --
 -- Options: `bin`, the command that runs crabdash-tui (by default it's found on
--- PATH or in ~/.cargo/bin, and installed with rex/install.sh when missing), and `keys`,
+-- PATH, ~/.local/bin or ~/.cargo/bin, and installed with rex/install.sh when missing), and `keys`,
 -- bindings by action: dashboard, docker, disks, services, system,
 -- container_action, service_action.
 --
@@ -38,7 +38,8 @@ local SECTIONS = {
 -- when it isn't there.
 local BOOTSTRAP = [[
 bin=$(command -v crabdash-tui 2>/dev/null || true)
-[ -n "$bin" ] || bin="$HOME/.cargo/bin/crabdash-tui"
+[ -n "$bin" ] || bin="$HOME/.local/bin/crabdash-tui"
+[ -x "$bin" ] || [ ! -x "$HOME/.cargo/bin/crabdash-tui" ] || bin="$HOME/.cargo/bin/crabdash-tui"
 if [ ! -x "$bin" ]; then
   printf 'Installing crabdash-tui on %s…\n' "$(uname -n)"
   if ! curl -fsSL https://raw.githubusercontent.com/th0jensen/crabdash/master/rex/install.sh | sh; then
@@ -247,7 +248,7 @@ function M.setup(opts)
 
   -- Reopening after a restart: panes report `crabdash-tui SECTION` (OSC
   -- 7577), and this rule lets Rex run it again without asking.
-  local programs = { "crabdash-tui", HOME .. "/.cargo/bin/crabdash-tui" }
+  local programs = { "crabdash-tui", HOME .. "/.local/bin/crabdash-tui", HOME .. "/.cargo/bin/crabdash-tui" }
   if bin ~= nil and type(bin[1]) == "string" and bin[1]:sub(1, 1) == "/" then
     programs[#programs + 1] = bin[1]
   end

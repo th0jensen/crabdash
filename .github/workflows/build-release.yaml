@@ -180,10 +180,89 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  tui:
+    name: crabdash-tui ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      # No submodules: crabdash-tui doesn't link Ghostty.
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.0
+          targets: ${{ matrix.target }}
+      - name: Link OpenSSL statically (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libssl-dev
+          echo 'OPENSSL_STATIC=1' >> "$GITHUB_ENV"
+          echo "OPENSSL_LIB_DIR=$(pkg-config --variable=libdir openssl)" >> "$GITHUB_ENV"
+          echo "OPENSSL_INCLUDE_DIR=$(pkg-config --variable=includedir openssl)" >> "$GITHUB_ENV"
+      - name: Link OpenSSL statically (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install openssl@3
+          echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+          echo 'OPENSSL_STATIC=1' >> "$GITHUB_ENV"
+          echo 'MACOSX_DEPLOYMENT_TARGET=12.0' >> "$GITHUB_ENV"
+      - name: Build and test
+        run: |
+          cargo build --locked --release -p crabdash-tui --target "${{ matrix.target }}"
+          cargo test --locked --release -p crabdash-tui --target "${{ matrix.target }}"
+      - name: Check runtime libraries
+        run: |
+          bin="target/${{ matrix.target }}/release/crabdash-tui"
+          case "$RUNNER_OS" in
+            Linux) ldd "$bin" | tee libs.txt; ! grep -E 'libssl|libcrypto|not found' libs.txt ;;
+            macOS) otool -L "$bin" | tee libs.txt; ! grep -E 'openssl|homebrew|/usr/local' libs.txt ;;
+            Windows) "$bin.exe" --version ;;
+          esac
+      - name: Package
+        run: |
+          mkdir -p staging dist
+          cp LICENSE crates/tui/README.md staging/
+          name="crabdash-tui-${{ matrix.target }}"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "target/${{ matrix.target }}/release/crabdash-tui.exe" staging/
+            (cd staging && 7z a "../dist/$name.zip" crabdash-tui.exe LICENSE README.md)
+          else
+            cp "target/${{ matrix.target }}/release/crabdash-tui" staging/
+            tar -czf "dist/$name.tar.gz" -C staging crabdash-tui LICENSE README.md
+          fi
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-tui-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
   publish:
     name: Publish complete release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, tui]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
