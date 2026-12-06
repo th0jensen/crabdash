@@ -4,7 +4,8 @@
 -- With Amber, in Rex's config (~/.config/rex/init.lua):
 --
 --   amber.setup({ plugins = {
---     { "th0jensen/crabdash", opts = { keys = { dashboard = "opt+space>c" } } },
+--     { "th0jensen/crabdash", build = "sh rex/install.sh",
+--       opts = { keys = { dashboard = "opt+space>c" } } },
 --   } })
 --
 -- Or `crabdash-tui rex install`, which adds a block that loads it:
@@ -12,12 +13,12 @@
 --   dofile("/path/to/plugins/crabdash/init.lua").setup({ bin = { "/path/to/crabdash-tui" } })
 --
 -- Options: `bin`, the command that runs crabdash-tui (by default it's found on
--- PATH or in ~/.cargo/bin, and installed with cargo when missing), and `keys`,
+-- PATH or in ~/.cargo/bin, and installed with rex/install.sh when missing), and `keys`,
 -- bindings by action: dashboard, docker, disks, services, system.
 --
 -- Panes run crabdash-tui on the machine whose session they open in. For a
 -- session on another host, they run that host's crabdash-tui, installing it
--- with cargo first when the host has none. Rex carries the connection, so
+-- with rex/install.sh first when the host has none. Rex carries the connection, so
 -- crabdash-tui only ever reads the machine it runs on.
 
 local M = {}
@@ -32,20 +33,15 @@ local SECTIONS = {
   { name = "system", title = "System", about = "CPU, memory, network, disk activity and processes" },
 }
 
--- Runs the host's crabdash-tui, installing it with cargo when it isn't there.
+-- Runs the host's crabdash-tui, installing it and Bless with rex/install.sh
+-- when it isn't there.
 local BOOTSTRAP = [[
 bin=$(command -v crabdash-tui 2>/dev/null || true)
 [ -n "$bin" ] || bin="$HOME/.cargo/bin/crabdash-tui"
 if [ ! -x "$bin" ]; then
-  cargo=$(command -v cargo 2>/dev/null || echo "$HOME/.cargo/bin/cargo")
-  if [ ! -x "$cargo" ]; then
-    printf 'crabdash-tui isn'"'"'t on %s, and cargo isn'"'"'t either.\n' "$(uname -n)"
-    printf 'Install Rust from https://rustup.rs, then: cargo install --locked crabdash-tui\n'
-    printf 'Press enter to close.'; read -r _; exit 1
-  fi
-  printf 'Installing crabdash-tui on %s with cargo…\n' "$(uname -n)"
-  if ! "$cargo" install --locked crabdash-tui; then
-    printf '\ncrabdash-tui couldn'"'"'t be built here. The output above says why.\n'
+  printf 'Installing crabdash-tui on %s…\n' "$(uname -n)"
+  if ! curl -fsSL https://raw.githubusercontent.com/th0jensen/crabdash/master/rex/install.sh | sh; then
+    printf '\ncrabdash-tui couldn'"'"'t be installed here. The output above says why.\n'
     printf 'Press enter to close.'; read -r _; exit 1
   fi
 fi

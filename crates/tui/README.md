@@ -6,24 +6,14 @@ read with the same code as the desktop app's local machine.
 
 ## Install
 
-Build this PR from its checkout (Rust **1.96+**, Zig **0.17.1**):
-
 ```sh
-git submodule update --init --recursive
-cargo run --locked -p crabdash-tui -- system
-# Or install the checkout's executable:
-cargo install --locked --path crates/tui
+curl -fsSL https://raw.githubusercontent.com/th0jensen/crabdash/master/rex/install.sh | sh
 ```
 
-On Linux, building needs OpenSSL headers (`libssl-dev` or `openssl-devel`) and `pkg-config`.
-Bless is linked in on Unix; no separate `bls` installation is needed. The GUI and
-Bless share the vendored Ghostty build. Windows uses the built-in log viewer.
-
-**crates.io release gate:** the pinned `bless-pager` git library and its updated
-Ghostty bindings need compatible registry releases before `cargo install crabdash-tui`
-can deliver this version. `publish = true` alone does not make git dependencies
-publishable. Merging does not publish; the version-tag workflow checks this gate
-before uploading any Crabdash crate and also needs `CARGO_REGISTRY_TOKEN`.
+This installs `crabdash-tui` with cargo and [Bless](https://github.com/th0jensen/bless),
+the log pager, from its latest release into `~/.local/bin`. Only Rust is needed; on
+Linux, building also needs OpenSSL headers (`libssl-dev` or `openssl-devel`) and
+`pkg-config`. From a checkout: `cargo install --locked --path crates/tui`.
 
 ## Use
 
@@ -47,10 +37,11 @@ While editing a search, **Enter/Esc** leaves the field and **Ctrl+U** clears it.
 Each section keeps its own search. Container/service actions keep their selected
 identity across refreshes.
 
-On Unix, logs open in [Bless](https://github.com/th0jensen/bless): ANSI-aware,
-unwrapped lines with horizontal panning, search and mouse controls for small panes.
-Quit the pager to return to the dashboard. Empty logs or pager errors stay in the
-built-in viewer; it also supports search and scrolling.
+Logs open in [Bless](https://github.com/th0jensen/bless) when it's installed
+(`CRABDASH_BLESS`, beside `crabdash-tui`, on PATH or in `~/.local/bin`): ANSI-aware,
+unwrapped lines with horizontal panning and search. Quit it to return to the dashboard.
+Without Bless, on Windows, or for empty logs, the built-in viewer shows them; it also
+supports search and scrolling.
 
 ## Rex
 
@@ -61,7 +52,7 @@ amber.setup({
   plugins = {
     {
       "th0jensen/crabdash",
-      build = "cargo install --locked --path crates/tui", -- optional
+      build = "sh rex/install.sh", -- installs crabdash-tui and Bless
       opts = { keys = { dashboard = "opt+space>c" } },
     },
   },
@@ -70,7 +61,7 @@ amber.setup({
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `bin` | `crabdash-tui` on PATH or in `~/.cargo/bin`, installed with cargo when missing | Command that runs crabdash-tui |
+| `bin` | `crabdash-tui` on PATH or in `~/.cargo/bin`, installed with `rex/install.sh` when missing | Command that runs crabdash-tui |
 | `keys` | none | Bindings by action: `dashboard`, `docker`, `disks`, `services`, `system` |
 
 Without Amber:
@@ -88,11 +79,10 @@ command palette, including Rex for iOS:
   the current pane.
 
 Rex carries the connection, so each pane reads the machine its session runs on. A
-pane for a session on another host runs that host's `crabdash-tui`, installing it with
-`cargo install` first when it is missing. With `rex install`, upgrading `crabdash-tui`
-updates the plugin the next time it runs; with Amber, run Amber: Update Plugins.
-Until the registry release gate is cleared, install the checkout's binary on each
-target host; automatic registry bootstrap cannot install this revision yet.
+pane for a session on another host runs that host's `crabdash-tui`, installing it and
+Bless with `rex/install.sh` first when it is missing. With `rex install`, upgrading
+`crabdash-tui` updates the plugin the next time it runs; with Amber, run Amber: Update
+Plugins.
 
 Each pane titles itself "Crabdash · *Section*" and reports its status with the
 [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)

@@ -43,16 +43,14 @@ on macOS. The default terminal type is `xterm-256color`.
 system activity of the machine it runs on.
 
 ```sh
-cargo install --locked --path crates/tui
+curl -fsSL https://raw.githubusercontent.com/th0jensen/crabdash/master/rex/install.sh | sh
 crabdash-tui rex install
 ```
 
-Build from this checkout for now: the embedded Bless pager's updated Ghostty
-dependencies must be published before this version can ship on crates.io.
-
-`rex install` puts **Crabdash: Open Dashboard** and one action per section in the
-[Rex](https://www.superlogical.com/rex) command palette of every app connected to that
-machine, including Rex for iOS. Each section opens as a Rex pane. See
+Or load it with [Amber](https://github.com/rawnly/amber):
+`{ "th0jensen/crabdash", build = "sh rex/install.sh" }`. Either way, **Crabdash: Open
+Dashboard** and one action per section appear in the [Rex](https://www.superlogical.com/rex)
+command palette of every app connected to that machine, including Rex for iOS. Each section opens as a Rex pane. See
 [its README](crates/tui/README.md).
 
 ## Build
@@ -84,8 +82,7 @@ cargo build --release --locked -p crabdash
 cargo test --locked --workspace --lib -- --test-threads=1
 ```
 
-The GUI and Bless share Rust bindings `483ea3d` and Ghostty `5ebe501a`, temporarily
-ahead of the bindings' upstream Ghostty pin. The root Cargo config overrides the
-native source; Bless's own Cargo config is not inherited by consumers.
+The GUI uses Rust bindings `483ea3d` and Ghostty `5ebe501a`, temporarily ahead of the
+bindings' upstream Ghostty pin. The root Cargo config overrides the native source.
 
 MIT licensed. See [LICENSE](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES.txt).
