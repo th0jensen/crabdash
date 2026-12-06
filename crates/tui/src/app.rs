@@ -1,5 +1,6 @@
 //! Dashboard state, input and the terminal event loop.
 use crate::{
+    pager,
     palette::Palette,
     poll::{self, Action, Request, Update},
     report::{Report, Reporter},
@@ -77,7 +78,6 @@ pub struct App {
     reporter: Reporter,
     pub palette: Palette,
     /// Logs waiting for Bless, which temporarily takes the terminal.
-    #[cfg(unix)]
     paging: Option<Logs>,
     pub hits: Hits,
     pointer: Pointer,
@@ -113,7 +113,6 @@ impl App {
             while let Ok(update) = updates.try_recv() {
                 self.apply(update);
             }
-            #[cfg(unix)]
             if let Some(logs) = self.paging.take() {
                 self.page(terminal, logs)?;
             }
@@ -182,8 +181,9 @@ impl App {
                     max: 0,
                     query: String::new(),
                 };
-                #[cfg(unix)]
-                if logs.text.as_ref().is_ok_and(|text| !text.trim().is_empty()) {
+                if logs.text.as_ref().is_ok_and(|text| !text.trim().is_empty())
+                    && pager::find().is_some()
+                {
                     self.paging = Some(logs);
                     return;
                 }
@@ -203,11 +203,14 @@ impl App {
     }
 
     /// Bless owns raw mode and the alternate screen while its log viewer runs.
-    #[cfg(unix)]
     fn page(&mut self, terminal: &mut DefaultTerminal, logs: Logs) -> Result<()> {
+        let Some(bless) = pager::find() else {
+            self.logs = Some(logs);
+            return Ok(());
+        };
         execute!(stdout(), DisableMouseCapture)?;
         ratatui::restore();
-        let shown = bless::page_text(&logs.title, logs.text.as_deref().unwrap_or_default());
+        let shown = pager::page(&bless, logs.text.as_deref().unwrap_or_default());
         *terminal = ratatui::init();
         execute!(stdout(), EnableMouseCapture)?;
         if let Err(error) = shown {

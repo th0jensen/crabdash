@@ -1,5 +1,6 @@
 //! crabdash-tui: Crabdash's dashboard for the terminal and for Rex panes.
 mod app;
+mod pager;
 mod palette;
 mod poll;
 mod report;
