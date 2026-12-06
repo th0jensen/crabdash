@@ -101,7 +101,7 @@ fn run(mut section: Section, inbox: &Receiver<Request>, outbox: &Sender<Update>)
     }
 }
 
-fn message(error: anyhow::Error) -> String {
+pub fn message(error: anyhow::Error) -> String {
     if error.is::<DockerNotInstalled>() {
         return "Docker is not installed on this machine.".into();
     }
@@ -123,7 +123,7 @@ async fn collect(machine: &mut Machine, monitor: &mut ResourceMonitor, section: 
     }
 }
 
-async fn perform(machine: &mut Machine, action: Action) -> Update {
+pub async fn perform(machine: &mut Machine, action: Action) -> Update {
     match action {
         Action::Docker(id, action) => Update::Done(
             machine

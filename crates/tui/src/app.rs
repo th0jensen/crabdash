@@ -4,6 +4,7 @@ use crate::{
     palette::Palette,
     poll::{self, Action, Request, Update},
     report::{Report, Reporter},
+    resume::Resume,
     search::{self, Search},
     section::Section,
     touch::{Hits, Pointer},
@@ -76,6 +77,7 @@ pub struct App {
     /// An action or log request is running.
     acting: bool,
     reporter: Reporter,
+    resume: Resume,
     pub palette: Palette,
     /// Logs waiting for Bless, which temporarily takes the terminal.
     paging: Option<Logs>,
@@ -90,12 +92,16 @@ pub fn run(section: Section) -> Result<()> {
     let mut app = App {
         section,
         palette: Palette::query(),
+        resume: Resume::new(),
         ..App::default()
     };
     let result = execute!(stdout(), EnableMouseCapture)
         .and_then(|()| Reporter::start(&mut stdout()))
         .map_err(anyhow::Error::from)
         .and_then(|()| app.event_loop(&mut terminal, &requests, &updates));
+    if result.is_ok() {
+        let _ = app.resume.clear(&mut stdout());
+    }
     let _ = Reporter::finish(&mut stdout());
     let _ = execute!(stdout(), DisableMouseCapture);
     ratatui::restore();
@@ -118,6 +124,7 @@ impl App {
             }
             self.inspect(requests);
             self.reporter.send(&mut stdout(), self.report())?;
+            self.resume.send(&mut stdout(), self.section)?;
             terminal.draw(|frame| view::draw(frame, self))?;
             if event::poll(Duration::from_millis(200))? {
                 let previous = self.section;
