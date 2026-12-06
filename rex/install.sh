@@ -8,6 +8,13 @@ if [ ! -x "$cargo" ]; then
   echo "cargo isn't on $(uname -n). Install Rust from https://rustup.rs, then run this again." >&2
   exit 1
 fi
+# Build with the rustc installed beside this cargo: a PATH that mixes
+# Homebrew's cargo with rustup's rustc fails with E0514.
+real=$(realpath "$cargo" 2>/dev/null || echo "$cargo")
+if [ -z "${RUSTC:-}" ] && [ -x "$(dirname "$real")/rustc" ]; then
+  RUSTC="$(dirname "$real")/rustc"
+  export RUSTC
+fi
 root=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd || true)
 if [ -n "$root" ] && [ -f "$root/crates/tui/Cargo.toml" ]; then
   "$cargo" install --locked --path "$root/crates/tui"
