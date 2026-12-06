@@ -55,9 +55,3 @@ gpui = { path = "vendor/gpui" }
 libghostty-vt = { path = "vendor/libghostty-vt" }
 libghostty-vt-sys = { path = "vendor/libghostty-vt-sys" }
 portable-pty = { path = "vendor/portable-pty" }
-
-# Bless and the GUI must use one matched native library, including our resize
-# and mouse fixes; Cargo cannot link two independent ghostty-vt sys crates.
-[patch."https://github.com/uzaaft/libghostty-rs"]
-libghostty-vt = { path = "vendor/libghostty-vt" }
-libghostty-vt-sys = { path = "vendor/libghostty-vt-sys" }

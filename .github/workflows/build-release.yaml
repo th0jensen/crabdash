@@ -250,9 +250,7 @@ jobs:
               sys.exit(
                   "Cannot publish any workspace crates: Git-only dependencies remain:\n  "
                   + "\n  ".join(sorted(git_dependencies))
-                  + "\nPublish crates.io-compatible Bless/Ghostty registry releases first "
-                  "(bless-pager and libghostty-vt/libghostty-vt-sys), switch dependencies "
-                  "to those registry versions, and regenerate Cargo.lock before tagging."
+                  + "\nSwitch them to registry versions and regenerate Cargo.lock before tagging."
               )
           PY
       - name: Publish crates in dependency order
