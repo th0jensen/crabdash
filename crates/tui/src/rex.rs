@@ -11,13 +11,21 @@ use std::{
 const BEGIN: &str = "-- >>> crabdash >>>";
 const END: &str = "-- <<< crabdash <<<";
 const PLUGIN: &str = "-- plugin: ";
-const SOURCE: &str = include_str!("../lua/crabdash.lua");
+const AMBER_SPEC: &str = "th0jensen/crabdash";
+const SOURCE: &str = include_str!("../lua/crabdash/init.lua");
 
 pub fn install() -> Result<String> {
     let bin = this_binary()?;
     let config = config_path()?;
     let plugin = plugin_path(&config);
     let previous = fs::read_to_string(&config).unwrap_or_default();
+    if managed_by_amber(&previous) {
+        bail!(
+            "Amber already loads Crabdash from {} (\"{AMBER_SPEC}\"). \
+             Update it with Amber instead, or remove that spec first.",
+            config.display()
+        );
+    }
     write_if_changed(&plugin, SOURCE)?;
     write_if_changed(
         &config,
@@ -89,6 +97,15 @@ pub fn refresh() -> Result<()> {
         .stderr(Stdio::null())
         .spawn();
     Ok(())
+}
+
+/// An Amber spec for this repository: installing the block too would
+/// register every action twice.
+fn managed_by_amber(config: &str) -> bool {
+    config.lines().any(|line| {
+        let code = line.split("--").next().unwrap_or_default();
+        code.contains(&format!("\"{AMBER_SPEC}\"")) || code.contains(&format!("'{AMBER_SPEC}'"))
+    })
 }
 
 fn this_binary() -> Result<PathBuf> {
@@ -248,6 +265,14 @@ mod tests {
         assert_eq!(with_block(&first, None), user);
         assert_eq!(with_block(&second, None), format!("{user}-- after\n"));
         assert_eq!(with_block("", None), "");
+    }
+
+    #[test]
+    fn an_amber_spec_is_recognised_outside_comments() {
+        assert!(managed_by_amber("plugins = { { \"th0jensen/crabdash\" } }"));
+        assert!(managed_by_amber("{ 'th0jensen/crabdash', opts = {} },"));
+        assert!(!managed_by_amber("-- { \"th0jensen/crabdash\" }"));
+        assert!(!managed_by_amber("{ \"th0jensen/crabdash-extra\" }"));
     }
 
     #[test]
