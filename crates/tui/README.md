@@ -54,12 +54,34 @@ built-in viewer; it also supports search and scrolling.
 
 ## Rex
 
+With [Amber](https://github.com/rawnly/amber), add it to Rex's config:
+
+```lua
+amber.setup({
+  plugins = {
+    {
+      "th0jensen/crabdash",
+      build = "cargo install --locked --path crates/tui", -- optional
+      opts = { keys = { dashboard = "opt+space>c" } },
+    },
+  },
+})
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `bin` | `crabdash-tui` on PATH or in `~/.cargo/bin`, installed with cargo when missing | Command that runs crabdash-tui |
+| `keys` | none | Bindings by action: `dashboard`, `docker`, `disks`, `services`, `system` |
+
+Without Amber:
+
 ```sh
 crabdash-tui rex install     # crabdash-tui rex uninstall removes it
 ```
 
-This adds a plugin to Rex's config on this machine, so every Rex app connected to it
-offers Crabdash in its command palette, including Rex for iOS:
+This adds a block to Rex's config that loads the plugin (it refuses when Amber already
+does). Either way, every Rex app connected to this machine offers Crabdash in its
+command palette, including Rex for iOS:
 
 - **Crabdash: Open Dashboard** opens a tab with a pane for each section.
 - **Crabdash: Docker**, **Disks**, **Services** and **System** open one section beside
@@ -67,8 +89,8 @@ offers Crabdash in its command palette, including Rex for iOS:
 
 Rex carries the connection, so each pane reads the machine its session runs on. A
 pane for a session on another host runs that host's `crabdash-tui`, installing it with
-`cargo install` first when it is missing. Upgrading `crabdash-tui` updates the plugin
-the next time it runs.
+`cargo install` first when it is missing. With `rex install`, upgrading `crabdash-tui`
+updates the plugin the next time it runs; with Amber, run Amber: Update Plugins.
 Until the registry release gate is cleared, install the checkout's binary on each
 target host; automatic registry bootstrap cannot install this revision yet.
 

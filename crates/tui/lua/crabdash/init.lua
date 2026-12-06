@@ -1,9 +1,19 @@
 -- Crabdash for Rex: the dashboard's sections as Rex panes, from the command
 -- palette of any Rex app connected to this machine, including Rex for iOS.
 --
--- `crabdash-tui rex install` loads this from Rex's config (~/.config/rex/init.lua):
+-- With Amber, in Rex's config (~/.config/rex/init.lua):
+--
+--   amber.setup({ plugins = {
+--     { "th0jensen/crabdash", opts = { keys = { dashboard = "opt+space>c" } } },
+--   } })
+--
+-- Or `crabdash-tui rex install`, which adds a block that loads it:
 --
 --   dofile("/path/to/plugins/crabdash/init.lua").setup({ bin = { "/path/to/crabdash-tui" } })
+--
+-- Options: `bin`, the command that runs crabdash-tui (by default it's found on
+-- PATH or in ~/.cargo/bin, and installed with cargo when missing), and `keys`,
+-- bindings by action: dashboard, docker, disks, services, system.
 --
 -- Panes run crabdash-tui on the machine whose session they open in. For a
 -- session on another host, they run that host's crabdash-tui, installing it
@@ -42,14 +52,15 @@ fi
 exec "$bin" "$@"
 ]]
 
+-- Amber passes its plugin context second; nothing here needs it.
 function M.setup(opts)
   opts = opts or {}
-  local bin = opts.bin or { "crabdash-tui" }
+  local bin = opts.bin
   if type(bin) == "string" then bin = { bin } end
 
-  -- This machine's crabdash-tui, or the remote host's.
+  -- The configured crabdash-tui, or else the host's, found or installed.
   local function command(ctx, section)
-    if ctx.server == nil then
+    if ctx.server == nil and bin ~= nil then
       local out = {}
       for _, part in ipairs(bin) do out[#out + 1] = part end
       out[#out + 1] = section
@@ -116,6 +127,9 @@ function M.setup(opts)
   end
 
   for name, key in pairs(opts.keys or {}) do
+    if name ~= "dashboard" and not ({ docker = 1, disks = 1, services = 1, system = 1 })[name] then
+      error("crabdash: unknown key action " .. tostring(name), 0)
+    end
     rex.bind(key, "crabdash_" .. name)
   end
 end
