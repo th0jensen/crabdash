@@ -62,7 +62,7 @@ amber.setup({
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `bin` | `crabdash-tui` on PATH or in `~/.cargo/bin`, installed with `rex/install.sh` when missing | Command that runs crabdash-tui |
-| `keys` | none | Bindings by action: `dashboard`, `docker`, `disks`, `services`, `system` |
+| `keys` | none | Bindings by action: `dashboard`, `docker`, `disks`, `services`, `system`, `container_action`, `service_action` |
 
 Without Amber:
 
@@ -77,6 +77,14 @@ command palette, including Rex for iOS:
 - **Crabdash: Open Dashboard** opens a tab with a pane for each section.
 - **Crabdash: Docker**, **Disks**, **Services** and **System** open one section beside
   the current pane.
+- **Crabdash: Container Action…** and **Service Action…** ask in Rex's palette which
+  container or service and what to do (start, stop, restart, pause, logs), so a phone
+  needs no keyboard. Logs open in a floating layer. For a session on another host they
+  open the section instead.
+
+Panes report their section to Rex ([OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume)),
+and the plugin trusts that command, so Rex reopens them after a restart. Quitting with
+**q** or **Esc** forgets it.
 
 Rex carries the connection, so each pane reads the machine its session runs on. A
 pane for a session on another host runs that host's `crabdash-tui`, installing it and
