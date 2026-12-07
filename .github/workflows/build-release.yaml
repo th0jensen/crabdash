@@ -232,6 +232,11 @@ jobs:
         run: |
           cargo build --locked --release -p crabdash-tui --target "${{ matrix.target }}"
           cargo test --locked --release -p crabdash-tui --target "${{ matrix.target }}"
+      - name: Test PowerShell installer
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          & ./script/release/test-windows-tui-install.ps1 -BinaryPath "target/${{ matrix.target }}/release/crabdash-tui.exe"
       - name: Check runtime libraries
         run: |
           bin="target/${{ matrix.target }}/release/crabdash-tui"
@@ -247,7 +252,8 @@ jobs:
           name="crabdash-tui-${{ matrix.target }}"
           if [ "$RUNNER_OS" = Windows ]; then
             cp "target/${{ matrix.target }}/release/crabdash-tui.exe" staging/
-            (cd staging && 7z a "../dist/$name.zip" crabdash-tui.exe LICENSE README.md)
+            cp rex/install.ps1 staging/
+            (cd staging && 7z a "../dist/$name.zip" crabdash-tui.exe install.ps1 LICENSE README.md)
           else
             cp "target/${{ matrix.target }}/release/crabdash-tui" staging/
             tar -czf "dist/$name.tar.gz" -C staging crabdash-tui LICENSE README.md
