@@ -47,20 +47,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     .areas(area);
     draw_header(frame, app, header);
     draw_search(frame, app, field);
-    if let Some(error) = &app.failed {
-        message(
-            frame,
-            body,
-            &format!("Could not read this machine: {error}"),
-            true,
-        );
-    } else {
-        match app.section {
-            Section::Docker => docker::draw(frame, app, body),
-            Section::Disks => disks::draw(frame, app, body),
-            Section::Services => services::draw(frame, app, body),
-            Section::System => system::draw(frame, app, body),
-        }
+    match app.section {
+        Section::Docker => docker::draw(frame, app, body),
+        Section::Disks => disks::draw(frame, app, body),
+        Section::Services => services::draw(frame, app, body),
+        Section::System => system::draw(frame, app, body),
     }
     draw_status(frame, app, status);
     draw_logs(frame, app, body);

@@ -38,8 +38,8 @@ pub enum Action {
 }
 
 pub enum Update {
-    Failed(String),
     Usage(Result<ResourceUsage, String>),
+    UsagePreview(ResourceUsage),
     Docker(Result<Vec<Container>, String>),
     Disks(Result<Vec<Disk>, String>),
     Services(Result<Vec<ServiceItem>, String>),
@@ -67,16 +67,10 @@ fn interval(section: Section) -> Duration {
 }
 
 fn run(mut section: Section, inbox: &Receiver<Request>, outbox: &Sender<Update>) {
-    let mut machine = match smol::block_on(Machine::local()) {
-        Ok(machine) => machine,
-        Err(error) => {
-            let _ = outbox.send(Update::Failed(format!("{error:#}")));
-            return;
-        }
-    };
+    let mut machine = Machine::local_for_commands();
     let mut monitor = ResourceMonitor::default();
     loop {
-        let update = smol::block_on(collect(&mut machine, &mut monitor, section));
+        let update = smol::block_on(collect(&mut machine, &mut monitor, section, outbox));
         if outbox.send(update).is_err() {
             return;
         }
@@ -108,11 +102,21 @@ pub fn message(error: anyhow::Error) -> String {
     format!("{error:#}")
 }
 
-async fn collect(machine: &mut Machine, monitor: &mut ResourceMonitor, section: Section) -> Update {
+async fn collect(
+    machine: &mut Machine,
+    monitor: &mut ResourceMonitor,
+    section: Section,
+    outbox: &Sender<Update>,
+) -> Update {
     match section {
         Section::System => Update::Usage(
             machine
-                .sample_resources()
+                .sample_resources_with_progress(|sample| {
+                    // Core meters can appear before slower optional inventories.
+                    if let Ok(usage) = monitor.preview(&sample) {
+                        let _ = outbox.send(Update::UsagePreview(usage));
+                    }
+                })
                 .await
                 .and_then(|sample| monitor.update(sample))
                 .map_err(message),

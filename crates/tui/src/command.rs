@@ -15,7 +15,7 @@ use services::{
 
 /// `list docker|services`: one row per item, with the actions it offers now.
 pub fn list(kind: &str) -> Result<()> {
-    let mut machine = smol::block_on(Machine::local())?;
+    let mut machine = Machine::local_for_commands();
     let rows: Vec<Value> = match kind {
         "docker" => smol::block_on(machine.list_docker())
             .map_err(poll::message)
@@ -80,7 +80,7 @@ pub fn act(kind: &str, id: &str, action: &str) -> Result<()> {
         ("services", action) => Action::Service(id.into(), service_action(action)?),
         _ => bail!("Unknown kind {kind:?}: use docker or services"),
     };
-    let mut machine = smol::block_on(Machine::local())?;
+    let mut machine = Machine::local_for_commands();
     match smol::block_on(poll::perform(&mut machine, action)) {
         Update::Done(Ok(_)) => Ok(()),
         Update::Done(Err(error)) => bail!(error),
@@ -95,7 +95,7 @@ pub fn logs(kind: &str, id: &str) -> Result<()> {
         "services" => Action::ServiceLogs(id.into()),
         _ => bail!("Unknown kind {kind:?}: use docker or services"),
     };
-    let mut machine = smol::block_on(Machine::local())?;
+    let mut machine = Machine::local_for_commands();
     let Update::Logs { text, .. } = smol::block_on(poll::perform(&mut machine, action)) else {
         bail!("Unexpected result");
     };

@@ -16,6 +16,23 @@ impl Machine {
         Ok(machine)
     }
 
+    /// Unsaved native machine for commands that only need the host platform.
+    /// Unlike local(), this does not query identity or start external processes.
+    /// The TUI does not display identity metadata.
+    pub fn local_for_commands() -> Self {
+        let kind = match std::env::consts::OS {
+            "linux" => MachineKind::Linux,
+            "macos" => MachineKind::MacOS,
+            "windows" => MachineKind::Windows,
+            _ => MachineKind::Unknown,
+        };
+        Self {
+            kind,
+            system_info: SystemInfo::default(),
+            ..Self::default()
+        }
+    }
+
     /// Refreshes system information from the machine and updates internal state
     /// if it has changed.
     ///
@@ -93,6 +110,22 @@ impl SystemInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_only_local_machine_uses_native_platform_without_identity_metadata() {
+        let machine = Machine::local_for_commands();
+        assert!(machine.remote.is_none());
+        assert_eq!(machine.system_info, SystemInfo::default());
+        assert_eq!(
+            machine.kind.label(),
+            match std::env::consts::OS {
+                "windows" => "Windows",
+                "macos" => "macOS",
+                "linux" => "Linux",
+                _ => "Unknown",
+            }
+        );
+    }
 
     #[test]
     fn saved_machines_without_distribution_metadata_still_load() -> Result<()> {
