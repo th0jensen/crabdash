@@ -14,6 +14,7 @@ pub struct Resume {
     /// Rex's token, present only when the terminal supports OSC 7577.
     token: Option<String>,
     shown: Option<Section>,
+    program: Option<String>,
 }
 
 impl Resume {
@@ -23,6 +24,7 @@ impl Resume {
                 .ok()
                 .filter(|t| !t.is_empty()),
             shown: None,
+            program: None,
         }
     }
 
@@ -34,11 +36,14 @@ impl Resume {
         let Some(token) = &self.token else {
             return Ok(());
         };
-        let argv = [program(), section.name().to_owned()]
-            .iter()
-            .map(|arg| STANDARD.encode(arg))
-            .collect::<Vec<_>>()
-            .join(",");
+        let argv = [
+            self.program.get_or_insert_with(program).clone(),
+            section.name().to_owned(),
+        ]
+        .iter()
+        .map(|arg| STANDARD.encode(arg))
+        .collect::<Vec<_>>()
+        .join(",");
         out.write_all(sequence(&format!("argv={argv}"), token).as_bytes())?;
         self.shown = Some(section);
         out.flush()
@@ -56,7 +61,20 @@ impl Resume {
 
 /// `crabdash-tui` when PATH finds this binary, else its absolute path.
 fn program() -> String {
-    let exe = std::env::current_exe().and_then(std::fs::canonicalize).ok();
+    // Match the exact absolute command written by rex install on Windows.
+    // No PATH traversal (network drives can be slow) or verbatim prefix.
+    #[cfg(windows)]
+    return crate::rex::this_binary().map_or_else(
+        |_| "crabdash-tui.exe".into(),
+        |path| path.display().to_string(),
+    );
+    #[cfg(not(windows))]
+    unix_program()
+}
+
+#[cfg(not(windows))]
+fn unix_program() -> String {
+    let exe = crate::rex::this_binary().ok();
     let on_path = std::env::var_os("PATH").and_then(|path| {
         std::env::split_paths(&path)
             .map(|dir| dir.join("crabdash-tui"))
