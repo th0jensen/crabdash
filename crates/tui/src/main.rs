@@ -50,7 +50,9 @@ fn main() -> Result<()> {
 }
 
 fn open(section: Section) -> Result<()> {
-    // A failed refresh leaves the installed plugin as it was.
-    let _ = rex::refresh();
+    // Config I/O and Rex reload must not delay the dashboard’s first frame.
+    std::thread::spawn(|| {
+        let _ = rex::refresh();
+    });
     app::run(section)
 }

@@ -18,7 +18,7 @@ pub fn install() -> Result<String> {
     let bin = this_binary()?;
     let config = config_path()?;
     let plugin = plugin_path(&config);
-    let previous = fs::read_to_string(&config).unwrap_or_default();
+    let previous = read_config(&config)?;
     if managed_by_amber(&previous) {
         bail!(
             "Amber already loads Crabdash from {} (\"{AMBER_SPEC}\"). \
@@ -43,6 +43,8 @@ pub fn install() -> Result<String> {
          Every Rex app connected to this machine offers them, including Rex for iOS.",
         if reloaded {
             ""
+        } else if cfg!(windows) {
+            " after Rex reloads its config (run rex.com config reload)"
         } else {
             " after Rex reloads its config (run rex config reload)"
         }
@@ -51,7 +53,7 @@ pub fn install() -> Result<String> {
 
 pub fn uninstall() -> Result<String> {
     let config = config_path()?;
-    let previous = fs::read_to_string(&config).unwrap_or_default();
+    let previous = read_config(&config)?;
     let next = with_block(&previous, None);
     if next != previous {
         fs::write(&config, next)
@@ -80,22 +82,18 @@ pub fn refresh() -> Result<()> {
     let Some((plugin, bin)) = installed(&content) else {
         return Ok(());
     };
-    if fs::canonicalize(&bin).ok() != Some(this_binary()?) {
+    let current = this_binary()?;
+    if fs::canonicalize(&bin).ok().as_ref() != Some(&fs::canonicalize(&current)?) {
         return Ok(());
     }
-    let next = with_block(&content, Some(&loader(&plugin, &bin)));
+    let next = with_block(&content, Some(&loader(&plugin, &current)));
     if next == content && fs::read_to_string(&plugin).ok().as_deref() == Some(SOURCE) {
         return Ok(());
     }
     write_if_changed(&plugin, SOURCE)?;
     write_if_changed(&config, &next)?;
-    // Not waited for, so starting the dashboard never stalls on Rex.
-    let _ = Command::new(rex_program())
-        .args(["config", "reload"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    // Refresh runs off the UI thread; the bounded reload cannot stall startup.
+    let _ = rex(&["config", "reload"]);
     Ok(())
 }
 
@@ -108,17 +106,50 @@ fn managed_by_amber(config: &str) -> bool {
     })
 }
 
-fn this_binary() -> Result<PathBuf> {
-    std::env::current_exe()
-        .and_then(fs::canonicalize)
-        .context("Could not find this crabdash-tui binary")
+pub(crate) fn this_binary() -> Result<PathBuf> {
+    // current_exe is already absolute. On Windows canonicalize introduces
+    // the Win32 verbatim prefix, which isn't suitable for Rex's argv or Lua.
+    let path = std::env::current_exe().context("Could not find this crabdash-tui binary")?;
+    #[cfg(windows)]
+    return Ok(windows_command_path(path));
+    #[cfg(not(windows))]
+    fs::canonicalize(path).context("Could not resolve this crabdash-tui binary")
 }
 
-/// Rex's own lookup: `REX_CONFIG`, then `$XDG_CONFIG_HOME/rex`, then `~/.config/rex`.
+#[cfg(windows)]
+fn windows_command_path(path: PathBuf) -> PathBuf {
+    use std::path::{Component, Prefix};
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::VerbatimDisk(_) => PathBuf::from(
+                path.as_os_str()
+                    .to_string_lossy()
+                    .trim_start_matches(r"\\?\"),
+            ),
+            Prefix::VerbatimUNC(_, _) => PathBuf::from(format!(
+                r"\\{}",
+                path.as_os_str()
+                    .to_string_lossy()
+                    .trim_start_matches(r"\\?\UNC\")
+            )),
+            _ => path,
+        },
+        _ => path,
+    }
+}
+
+/// Rex's own lookup: REX_CONFIG, then the platform configuration directory.
 fn config_path() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("REX_CONFIG").filter(|path| !path.is_empty()) {
         return Ok(PathBuf::from(path));
     }
+    #[cfg(windows)]
+    let base = std::env::var_os("APPDATA")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(dirs::config_dir)
+        .context("Could not find the AppData directory")?;
+    #[cfg(not(windows))]
     let base = match std::env::var_os("XDG_CONFIG_HOME").filter(|path| !path.is_empty()) {
         Some(path) => PathBuf::from(path),
         None => dirs::home_dir()
@@ -205,6 +236,14 @@ fn with_block(content: &str, block: Option<&str>) -> String {
     }
 }
 
+fn read_config(path: &Path) -> Result<String> {
+    match fs::read_to_string(path) {
+        Ok(content) => Ok(content),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(error).with_context(|| format!("Could not read {}", path.display())),
+    }
+}
+
 fn write_if_changed(path: &Path, contents: &str) -> Result<()> {
     if fs::read_to_string(path).ok().as_deref() == Some(contents) {
         return Ok(());
@@ -216,24 +255,68 @@ fn write_if_changed(path: &Path, contents: &str) -> Result<()> {
     fs::write(path, contents).with_context(|| format!("Could not write {}", path.display()))
 }
 
-/// `rex` from PATH, or where Rex's Linux install script puts it.
-fn rex_program() -> PathBuf {
+/// Rex.exe is the Windows desktop launcher, not the console CLI. Discover
+/// rex.com even when the per-user installation is not on PATH.
+#[cfg(windows)]
+fn rex_program() -> Result<PathBuf> {
     let on_path = std::env::var_os("PATH")
         .into_iter()
-        .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
-        .map(|dir| dir.join(if cfg!(windows) { "rex.exe" } else { "rex" }))
+        .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
+        .map(|dir| dir.join("rex.com"))
         .find(|path| path.is_file());
+    let installed = || {
+        std::env::var_os("LOCALAPPDATA")
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from)
+            .or_else(dirs::data_local_dir)
+            .map(|dir| dir.join("Superlogical").join("Rex").join("rex.com"))
+            .filter(|path| path.is_file())
+    };
     on_path
-        .or_else(|| dirs::home_dir().map(|home| home.join(".local/bin/rex")))
-        .unwrap_or_else(|| "rex".into())
+        .or_else(installed)
+        .context("Rex's console CLI (rex.com) was not found. Install or update Rex and try again.")
 }
 
+#[cfg(unix)]
+fn rex_program() -> Result<PathBuf> {
+    let on_path = std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
+        .map(|dir| dir.join("rex"))
+        .find(|path| path.is_file());
+    Ok(on_path
+        .or_else(|| dirs::home_dir().map(|home| home.join(".local/bin/rex")))
+        .unwrap_or_else(|| "rex".into()))
+}
+
+/// Run Rex locally without launching a missing server or waiting indefinitely.
 fn rex(args: &[&str]) -> Result<()> {
-    let output = Command::new(rex_program())
+    let mut command = Command::new(rex_program()?);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    command
+        .args(["--autostart=false", "--timeout", "5s"])
         .args(args)
         .stdin(Stdio::null())
-        .output()
-        .map_err(|error| anyhow!("Could not run rex: {error}"))?;
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut command = smol::process::Command::from(command);
+    command.kill_on_drop(true);
+    let output = smol::block_on(smol::future::race(
+        async {
+            command
+                .output()
+                .await
+                .map_err(|error| anyhow!("Could not run rex: {error}"))
+        },
+        async {
+            smol::Timer::after(std::time::Duration::from_secs(10)).await;
+            Err(anyhow!("rex {} timed out", args.join(" ")))
+        },
+    ))?;
     if output.status.success() {
         return Ok(());
     }
@@ -265,6 +348,32 @@ mod tests {
         assert_eq!(with_block(&first, None), user);
         assert_eq!(with_block(&second, None), format!("{user}-- after\n"));
         assert_eq!(with_block("", None), "");
+    }
+
+    #[test]
+    fn loader_round_trips_windows_paths_with_spaces() {
+        let plugin = Path::new(r"C:\Users\Jane Doe\AppData\Roaming\rex\plugins\crabdash\init.lua");
+        let binary = Path::new(r"C:\Users\Jane Doe\.local\bin\crabdash-tui.exe");
+        let block = loader(plugin, binary);
+        assert_eq!(installed(&block), Some((plugin.into(), binary.into())));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_command_paths_strip_only_verbatim_filesystem_prefixes() {
+        for (input, expected) in [
+            (
+                r"\\?\C:\Program Files\crabdash-tui.exe",
+                r"C:\Program Files\crabdash-tui.exe",
+            ),
+            (
+                r"\\?\UNC\server\share\crabdash-tui.exe",
+                r"\\server\share\crabdash-tui.exe",
+            ),
+            (r"C:\crabdash-tui.exe", r"C:\crabdash-tui.exe"),
+        ] {
+            assert_eq!(windows_command_path(input.into()), PathBuf::from(expected));
+        }
     }
 
     #[test]

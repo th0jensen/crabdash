@@ -138,10 +138,12 @@ function M.setup(opts)
   -- another host, or a Rex without palette prompts, opens the section instead.
 
   local HOME = os.getenv("HOME") or ""
-  local env = {
-    PATH = table.concat({ HOME .. "/.cargo/bin", HOME .. "/.local/bin",
-      "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin" }, ":"),
-  }
+  local windows = os.getenv("OS") == "Windows_NT"
+  local env
+  if not windows then
+    env = { PATH = table.concat({ HOME .. "/.cargo/bin", HOME .. "/.local/bin",
+      "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin" }, ":") }
+  end
 
   local function local_argv(...)
     local out = {}
@@ -153,7 +155,7 @@ function M.setup(opts)
   local function run(timeout, ...)
     local result = rex.exec(local_argv(...), { env = env, timeout = timeout })
     if result == nil then
-      return nil, "crabdash-tui didn't start. Install it with rex/install.sh."
+      return nil, "crabdash-tui didn't start. Install it with rex/install." .. (windows and "ps1" or "sh") .. "."
     end
     if not result.ok then
       local why = (result.stderr or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -248,8 +250,17 @@ function M.setup(opts)
 
   -- Reopening after a restart: panes report `crabdash-tui SECTION` (OSC
   -- 7577), and this rule lets Rex run it again without asking.
-  local programs = { "crabdash-tui", HOME .. "/.local/bin/crabdash-tui", HOME .. "/.cargo/bin/crabdash-tui" }
-  if bin ~= nil and type(bin[1]) == "string" and bin[1]:sub(1, 1) == "/" then
+  local programs = { "crabdash-tui" }
+  if windows then
+    programs[#programs + 1] = "crabdash-tui.exe"
+  else
+    programs[#programs + 1] = HOME .. "/.local/bin/crabdash-tui"
+    programs[#programs + 1] = HOME .. "/.cargo/bin/crabdash-tui"
+  end
+  -- Trust the explicit executable installed here, including drive-letter
+  -- and UNC paths. Don't trust an arbitrary relative command.
+  if bin ~= nil and type(bin[1]) == "string" and
+      (bin[1]:sub(1, 1) == "/" or bin[1]:match("^%a:[/\\]") or bin[1]:sub(1, 2) == "\\\\") then
     programs[#programs + 1] = bin[1]
   end
   if type(rex.set) == "function" then
