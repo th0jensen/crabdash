@@ -55,7 +55,6 @@ pub struct Logs {
 #[derive(Default)]
 pub struct App {
     pub section: Section,
-    pub failed: Option<String>,
     pub usage: Option<Result<ResourceUsage, String>>,
     pub cpu_history: VecDeque<u64>,
     pub docker: Option<Result<Vec<Container>, String>>,
@@ -88,7 +87,7 @@ pub struct App {
 
 pub fn run(section: Section) -> Result<()> {
     let (requests, updates) = poll::spawn(section);
-    let mut terminal = ratatui::init();
+    let mut terminal = ratatui::try_init()?;
     let mut app = App {
         section,
         palette: Palette::query(),
@@ -123,9 +122,9 @@ impl App {
                 self.page(terminal, logs)?;
             }
             self.inspect(requests);
+            terminal.draw(|frame| view::draw(frame, self))?;
             self.reporter.send(&mut stdout(), self.report())?;
             self.resume.send(&mut stdout(), self.section)?;
-            terminal.draw(|frame| view::draw(frame, self))?;
             if event::poll(Duration::from_millis(200))? {
                 let previous = self.section;
                 match event::read()? {
@@ -143,7 +142,11 @@ impl App {
 
     fn apply(&mut self, update: Update) {
         match update {
-            Update::Failed(error) => self.failed = Some(error),
+            Update::UsagePreview(usage) => {
+                if self.usage.is_none() {
+                    self.usage = Some(Ok(usage));
+                }
+            }
             Update::Usage(usage) => {
                 if let Ok(usage) = &usage {
                     let percent = usage.cpu_percent.unwrap_or_default().round() as u64;

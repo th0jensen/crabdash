@@ -25,6 +25,27 @@ exit 0
 }
 
 pub(super) async fn find(machine: &mut Machine) -> Result<Option<String>> {
+    // Local Windows can validate a cached executable or the current PATH
+    // without starting PowerShell. Keep the registry/default-path fallback
+    // for stale environments and the original SSH discovery unchanged.
+    #[cfg(target_os = "windows")]
+    if machine.remote.is_none() {
+        let cached = machine.docker_path.as_deref().map(std::path::PathBuf::from);
+        let paths = std::env::var_os("PATH").unwrap_or_default();
+        if let Some(path) = cached
+            .into_iter()
+            .chain(std::env::split_paths(&paths).map(|dir| dir.join("docker.exe")))
+            .find(|path| {
+                path.is_absolute()
+                    && path
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+                    && path.is_file()
+            })
+        {
+            return Ok(Some(path.to_string_lossy().into_owned()));
+        }
+    }
     let script = script(machine.docker_path.as_deref())?;
     let path = String::from(powershell::run(machine, &script).await?);
     Ok((!path.is_empty()).then_some(path))

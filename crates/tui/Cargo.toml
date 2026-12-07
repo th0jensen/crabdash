@@ -30,5 +30,8 @@ ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.189"
 
+[dev-dependencies]
+portable-pty.workspace = true
+
 [lints]
 workspace = true
