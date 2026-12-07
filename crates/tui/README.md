@@ -11,10 +11,23 @@ curl -fsSL https://raw.githubusercontent.com/th0jensen/crabdash/master/rex/insta
 ```
 
 This downloads prebuilt `crabdash-tui` and [Bless](https://github.com/th0jensen/bless),
-the log pager, into `~/.local/bin`. Releases cover macOS, Linux and Windows on x86-64 and
-ARM64; on Windows, download `crabdash-tui-<target>.zip` from the
-[releases](https://github.com/th0jensen/crabdash/releases). Without a release for the
-platform, the script builds with cargo (Linux also needs `libssl-dev` and `pkg-config`).
+the log pager, into `~/.local/bin`. Without a release for the platform, the
+script builds with cargo (Linux also needs `libssl-dev` and `pkg-config`).
+
+On Windows (x64 or ARM64), install or update Rex first (the `rex.com` console CLI),
+then run in PowerShell:
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/th0jensen/crabdash/master/rex/install.ps1 -OutFile "$env:TEMP/crabdash-install.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP/crabdash-install.ps1"
+```
+
+The Windows installer downloads the matching release into `~/.local/bin`,
+adds that directory to your user PATH, and installs the Rex plugin directly.
+Open a new terminal for PATH changes to take effect. If you already downloaded
+the executable, pass `-BinaryPath C:\path\to\crabdash-tui.exe` to the script.
+Windows uses the built-in log viewer.
+
 From a checkout: `cargo install --locked --path crates/tui`.
 
 ## Use
@@ -47,7 +60,7 @@ supports search and scrolling.
 
 ## Rex
 
-With [Amber](https://github.com/rawnly/amber), add it to Rex's config:
+On macOS and Linux, with [Amber](https://github.com/rawnly/amber), add it to Rex's config:
 
 ```lua
 amber.setup({
@@ -66,7 +79,7 @@ amber.setup({
 | `bin` | `crabdash-tui` on PATH, in `~/.local/bin` or `~/.cargo/bin`, installed with `rex/install.sh` when missing | Command that runs crabdash-tui |
 | `keys` | none | Bindings by action: `dashboard`, `docker`, `disks`, `services`, `system`, `container_action`, `service_action` |
 
-Without Amber:
+Without Amber (already done by the PowerShell installer):
 
 ```sh
 crabdash-tui rex install     # crabdash-tui rex uninstall removes it

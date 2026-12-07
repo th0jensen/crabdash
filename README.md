@@ -47,8 +47,15 @@ curl -fsSL https://raw.githubusercontent.com/th0jensen/crabdash/master/rex/insta
 crabdash-tui rex install
 ```
 
-Or load it with [Amber](https://github.com/rawnly/amber):
-`{ "th0jensen/crabdash", build = "sh rex/install.sh" }`. Either way, **Crabdash: Open
+On Windows, run the native installer in PowerShell (no Amber required):
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/th0jensen/crabdash/master/rex/install.ps1 -OutFile "$env:TEMP/crabdash-install.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP/crabdash-install.ps1"
+```
+
+On macOS and Linux, you can also load it with [Amber](https://github.com/rawnly/amber):
+`{ "th0jensen/crabdash", build = "sh rex/install.sh" }`. After installation, **Crabdash: Open
 Dashboard** and one action per section appear in the [Rex](https://www.superlogical.com/rex)
 command palette of every app connected to that machine, including Rex for iOS. Each section opens as a Rex pane. See
 [its README](crates/tui/README.md).
