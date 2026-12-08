@@ -22,22 +22,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: macOS Apple Silicon
-            runner: macos-15
-            target: aarch64-apple-darwin
-          - name: macOS Intel
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
-          - name: Linux x86-64
-            runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - name: Linux ARM64
-            runner: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
-          - name: Windows x86-64
-            runner: windows-2025
-            target: x86_64-pc-windows-msvc
+        # One native target per OS for routine checks. Full architecture
+        # coverage is reserved for release tags and manual rebuilds.
+        include: >-
+          ${{ fromJSON(
+            (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+            && '[
+              {"name":"macOS Apple Silicon","runner":"macos-15","target":"aarch64-apple-darwin"},
+              {"name":"macOS Intel","runner":"macos-15-intel","target":"x86_64-apple-darwin"},
+              {"name":"Linux x86-64","runner":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu"},
+              {"name":"Linux ARM64","runner":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu"},
+              {"name":"Windows x86-64","runner":"windows-2025","target":"x86_64-pc-windows-msvc"}
+            ]'
+            || '[
+              {"name":"macOS Apple Silicon","runner":"macos-15","target":"aarch64-apple-darwin"},
+              {"name":"Linux x86-64","runner":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu"},
+              {"name":"Windows x86-64","runner":"windows-2025","target":"x86_64-pc-windows-msvc"}
+            ]'
+          ) }}
     defaults:
       run:
         shell: bash
@@ -154,6 +156,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: cargo test --locked --release --workspace --lib --target "${{ matrix.target }}" -- --test-threads=1
+      - name: Build standalone TUI for routine checks
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') && github.event_name != 'workflow_dispatch' }}
+        run: cargo build --locked --release -p crabdash-tui --target "${{ matrix.target }}"
       - name: Test the terminal dashboard
         if: runner.os != 'Windows'
         run: cargo test --locked --release -p crabdash-tui --target "${{ matrix.target }}"
@@ -161,6 +166,11 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: cargo test --locked --release -p crabdash-tui --target "${{ matrix.target }}"
+      - name: Test PowerShell installer
+        if: runner.os == 'Windows' && !startsWith(github.ref, 'refs/tags/v') && github.event_name != 'workflow_dispatch'
+        shell: powershell
+        run: |
+          & ./script/release/test-windows-tui-install.ps1 -BinaryPath "$env:CARGO_TARGET_DIR/${{ matrix.target }}/release/crabdash-tui.exe"
       - name: Check Windows PTY setup failure cleanup
         if: runner.os == 'Windows'
         shell: pwsh
@@ -180,7 +190,31 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+      - name: Package TUI for routine checks
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') && github.event_name != 'workflow_dispatch' }}
+        run: |
+          target_dir="${CARGO_TARGET_DIR:-target}"
+          mkdir -p tui-staging tui-dist
+          cp LICENSE crates/tui/README.md tui-staging/
+          name="crabdash-tui-${{ matrix.target }}"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "$target_dir/${{ matrix.target }}/release/crabdash-tui.exe" tui-staging/
+            cp rex/install.ps1 tui-staging/
+            (cd tui-staging && 7z a "../tui-dist/$name.zip" crabdash-tui.exe install.ps1 LICENSE README.md)
+          else
+            cp "$target_dir/${{ matrix.target }}/release/crabdash-tui" tui-staging/
+            tar -czf "tui-dist/$name.tar.gz" -C tui-staging crabdash-tui LICENSE README.md
+          fi
+      - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') && github.event_name != 'workflow_dispatch' }}
+        with:
+          name: release-tui-${{ matrix.target }}
+          path: tui-dist/*
+          if-no-files-found: error
+
   tui:
+    # Routine jobs already compile and test the TUI on all three OSes.
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     name: crabdash-tui ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
