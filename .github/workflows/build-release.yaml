@@ -157,7 +157,11 @@ jobs:
         shell: pwsh
         run: cargo test --locked --release --workspace --lib --target "${{ matrix.target }}" -- --test-threads=1
       - name: Build standalone TUI for routine checks
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') && github.event_name != 'workflow_dispatch' }}
+        if: runner.os != 'Windows' && !startsWith(github.ref, 'refs/tags/v') && github.event_name != 'workflow_dispatch'
+        run: cargo build --locked --release -p crabdash-tui --target "${{ matrix.target }}"
+      - name: Build standalone Windows TUI for routine checks
+        if: runner.os == 'Windows' && !startsWith(github.ref, 'refs/tags/v') && github.event_name != 'workflow_dispatch'
+        shell: pwsh
         run: cargo build --locked --release -p crabdash-tui --target "${{ matrix.target }}"
       - name: Test the terminal dashboard
         if: runner.os != 'Windows'
