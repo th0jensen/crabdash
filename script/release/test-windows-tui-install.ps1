@@ -1,5 +1,3 @@
-# Exercise the native installer against the executable built by CI, without
-# installing or launching a real Rex server. Isolate config and restore PATH.
 param([Parameter(Mandatory)][string]$BinaryPath)
 $ErrorActionPreference = 'Stop'
 $binary = (Resolve-Path -LiteralPath $BinaryPath).ProviderPath
@@ -15,8 +13,6 @@ $nativeArchitecture = $env:PROCESSOR_ARCHITEW6432
 $requestedUris = New-Object 'System.Collections.Generic.List[string]'
 $fixtureArchive = Join-Path $root 'release.zip'
 
-# The normal no-argument installer must exercise release selection, download
-# and extraction, even when CI has not published this build yet.
 function Invoke-WebRequest {
     param([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing)
     $requestedUris.Add($Uri)
@@ -30,8 +26,6 @@ try {
     $env:Path = "$root;$processPath"
     [Environment]::SetEnvironmentVariable('Path', $null, 'User')
 
-    # Stub only the Rex CLI boundary; the real TUI writes the plugin and
-    # invokes config check/reload through its normal process transport.
     $source = Join-Path $root 'rex.rs'
     @'
 fn main() {
@@ -81,7 +75,6 @@ fn main() {
     & $installed --version
     if ($LASTEXITCODE -ne 0) { throw 'Installed binary did not run' }
 
-    # Also cover PATH discovery independently of the per-user install.
     Move-Item -LiteralPath (Join-Path $rexDir 'rex.com') -Destination (Join-Path $root 'rex.com')
     $env:PROCESSOR_ARCHITEW6432 = 'ARM64'
     $env:PROCESSOR_ARCHITECTURE = 'x86'
@@ -94,8 +87,6 @@ fn main() {
     if ($entries.Count -ne 1) { throw 'User PATH was not updated idempotently' }
     if (($env:Path -split ';') -notcontains $bin) { throw 'Process PATH missing install directory' }
 
-    # Both an extracted ZIP and an explicitly supplied binary work without
-    # architecture information or a network request.
     $env:PROCESSOR_ARCHITEW6432 = $null
     $env:PROCESSOR_ARCHITECTURE = $null
     $package = Join-Path $root 'package'
