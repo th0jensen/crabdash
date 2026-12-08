@@ -41,21 +41,21 @@ For slow launches, set `CRABDASH_STARTUP_TRACE` to a local log file before
 starting Crabdash. It records elapsed times for terminal setup, the first frame
 and the first data update without logging terminal contents or secrets.
 
-The borderless dashboard fills its Rex pane. Tap the top tabs to switch sections,
-the search field to type, and chips to filter or sort. Tap a container or service
+Each borderless panel is fixed to its requested section and fills its Rex pane.
+Open another section through the Rex palette or run its command in a new pane.
+Tap the search field to type, and chips to filter or sort. Tap a container or service
 to expand its metadata and action buttons in place; tap again to collapse it.
 Wide panes put actions beside metadata. Swipe/wheel to scroll without activating rows.
 
-System reflows meters beside or above processes as the viewport changes. It shows
-per-core CPU, memory, swap, GPU telemetry where available, CPU history and I/O.
-Short panes preserve process rows and usable actions rather than fixed-height charts.
+System keeps meters above its full-width process table. Wide panes show
+interface and disk details beside the meters. Short panes preserve process rows
+and usable actions rather than fixed-height charts.
 
-Keys: **←/→** or **1**–**4** switch sections; **/** searches; **f/F** cycles filters or
+Keys: **/** searches; **f/F** cycles filters or
 sort order; **j/k** or **↑/↓** selects; **Tab/Enter** expands; **s/r/p/l** starts/stops,
 restarts, pauses/resumes or opens logs. **Esc** clears, collapses or closes; **q** quits.
 While editing a search, **Enter/Esc** leaves the field and **Ctrl+U** clears it.
-Each section keeps its own search. Container/service actions keep their selected
-identity across refreshes.
+Each pane keeps its search and selection across resizes and refreshes.
 
 Logs open in [Bless](https://github.com/th0jensen/bless) when it's installed
 (`CRABDASH_BLESS`, beside `crabdash-tui`, on PATH or in `~/.local/bin`): ANSI-aware,

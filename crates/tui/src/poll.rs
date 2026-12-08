@@ -23,7 +23,6 @@ use utils::{
 const LOG_LINES: u32 = 200;
 
 pub enum Request {
-    Show(Section),
     Act(Action),
     /// A container's ID, for the details its expanded row shows.
     Inspect(String),
@@ -66,7 +65,7 @@ fn interval(section: Section) -> Duration {
     }
 }
 
-fn run(mut section: Section, inbox: &Receiver<Request>, outbox: &Sender<Update>) {
+fn run(section: Section, inbox: &Receiver<Request>, outbox: &Sender<Update>) {
     let mut machine = Machine::local_for_commands();
     let mut monitor = ResourceMonitor::default();
     loop {
@@ -75,7 +74,6 @@ fn run(mut section: Section, inbox: &Receiver<Request>, outbox: &Sender<Update>)
             return;
         }
         match inbox.recv_timeout(interval(section)) {
-            Ok(Request::Show(next)) => section = next,
             Ok(Request::Act(action)) => {
                 // The refresh right after shows what the action changed.
                 let update = smol::block_on(perform(&mut machine, action));

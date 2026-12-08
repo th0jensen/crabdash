@@ -1,6 +1,5 @@
-//! Layout for Rex panes, in ramp's visual language without frames: the top
-//! row holds the section tabs and a summary, the next a search field with the
-//! section's filter chips, and the section fills the rest. Colors are the
+//! Layout for a fixed Rex panel: its search and filter toolbar is pinned to
+//! the top, and the current section uses the remaining space. Colors are the
 //! terminal's own ANSI roles and reported surface, so Rex themes apply. Every
 //! control takes taps and keys; a tapped row, or Tab, expands it in place with
 //! its details and action buttons, beside each other in wide panes.
@@ -33,47 +32,38 @@ const ERROR: Style = Style::new().fg(Color::Red);
 type Button = (KeyCode, &'static str);
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
-    app.hits = Default::default();
-    let area = inset(frame.area());
-    // A blank row under the search field when there is room to breathe.
-    let gap = u16::from(area.height >= 16);
-    let [header, field, _, body, status] = Layout::vertical([
+    let area = frame.area();
+    app.begin_frame(area);
+    if area.is_empty() {
+        return;
+    }
+    let [field, body, status] = Layout::vertical([
         Constraint::Length(1),
-        Constraint::Length(1),
-        Constraint::Length(gap),
         Constraint::Fill(1),
-        Constraint::Length(status_height(app, area.width)),
+        Constraint::Length(status_height(app, area.width).min(area.height.saturating_sub(2))),
     ])
     .areas(area);
-    draw_header(frame, app, header);
     draw_search(frame, app, field);
-    match app.section {
-        Section::Docker => docker::draw(frame, app, body),
-        Section::Disks => disks::draw(frame, app, body),
-        Section::Services => services::draw(frame, app, body),
-        Section::System => system::draw(frame, app, body),
+    if !body.is_empty() {
+        match app.section() {
+            Section::Docker => docker::draw(frame, app, body),
+            Section::Disks => disks::draw(frame, app, body),
+            Section::Services => services::draw(frame, app, body),
+            Section::System => system::draw(frame, app, body),
+        }
+        draw_logs(frame, app, body);
     }
     draw_status(frame, app, status);
-    draw_logs(frame, app, body);
-}
-
-/// One blank column on each side, so text clears Rex's pane edges.
-fn inset(area: Rect) -> Rect {
-    Rect {
-        x: area.x + 1,
-        width: area.width.saturating_sub(2),
-        ..area
-    }
 }
 
 /// A `×` at the right end of a row that closes what the row heads. Its target
 /// reaches a column past the glyph each way and a row down, for a fingertip.
 fn close_button(frame: &mut Frame, app: &mut App, row: Rect) {
-    let x = row.right().saturating_sub(3);
-    app.hits
-        .keys
-        .push((Rect::new(x, row.y, 3, 2), KeyCode::Esc));
-    frame.render_widget(Line::styled(" ×", ACCENT), Rect::new(x, row.y, 3, 1));
+    let width = row.width.min(3);
+    let x = row.right().saturating_sub(width);
+    let target = Rect::new(x, row.y, width, 2).intersection(frame.area());
+    app.hits.keys.push((target, KeyCode::Esc));
+    frame.render_widget(Line::styled(" ×", ACCENT), Rect::new(x, row.y, width, 1));
 }
 
 fn count(items: usize, noun: &str) -> String {
@@ -85,12 +75,12 @@ fn count(items: usize, noun: &str) -> String {
     format!("{items} {noun}{plural}")
 }
 
-/// What the top row says about the shown section, counting what the search
+/// A compact section summary, counting what the search
 /// and filter leave when they narrow it.
 fn summary(app: &App) -> Option<String> {
     let narrowed =
         |shown: usize, total: usize| (shown != total).then(|| format!("{shown} of {total} · "));
-    match app.section {
+    match app.section() {
         Section::Docker => {
             let containers = app.docker.as_ref()?.as_ref().ok()?;
             let running = containers.iter().filter(|c| c.is_running_status()).count();
@@ -123,39 +113,6 @@ fn summary(app: &App) -> Option<String> {
     }
 }
 
-/// Section tabs, two columns apart: the shown one in the accent, the others
-/// dimmed, like ramp's change scopes, with the summary at the right when it
-/// fits. Each tab's target takes the gap beside it and the row below.
-fn draw_header(frame: &mut Frame, app: &mut App, area: Rect) {
-    let mut spans = Vec::new();
-    let mut x = area.x;
-    for section in Section::ALL {
-        let title = section.title();
-        let width = title.chars().count() as u16;
-        if x + width > area.right() {
-            break;
-        }
-        let target = Rect::new(x.saturating_sub(1), area.y, width + 2, 2);
-        app.hits.tabs.push((target, section));
-        let style = if section == app.section {
-            ACCENT
-        } else {
-            MUTED
-        };
-        spans.push(Span::styled(title, style));
-        spans.push(Span::raw("  "));
-        x += width + 2;
-    }
-    frame.render_widget(Line::from(spans), area);
-    if let Some(summary) = summary(app) {
-        let width = summary.chars().count() as u16;
-        if x + width <= area.right() {
-            let at = Rect::new(area.right() - width, area.y, width, 1);
-            frame.render_widget(Line::styled(summary, MUTED), at);
-        }
-    }
-}
-
 /// The search field on the surface color, and the section's chips at its
 /// right: the chosen one in the accent on a pill. When they don't all fit,
 /// the chosen chip alone shows and a tap moves to the next.
@@ -163,12 +120,18 @@ fn draw_search(frame: &mut Frame, app: &mut App, area: Rect) {
     let chips: &[&str] = if app.logs.is_some() {
         &[]
     } else {
-        search::chips(app.section)
+        search::chips(app.section())
     };
-    let chosen = app.search[app.section.index()].chip;
+    let chosen = app.search.chip;
     let all: u16 = chips.iter().map(|c| c.chars().count() as u16 + 3).sum();
-    // The field keeps room for a short query.
-    let compact = all + 22 > area.width;
+    const SUMMARY_WIDTH: u16 = 27;
+    let summary_width = if app.logs.is_none() && area.width >= all + 22 + SUMMARY_WIDTH {
+        SUMMARY_WIDTH
+    } else {
+        0
+    };
+    let available = area.width.saturating_sub(summary_width);
+    let compact = all + 22 > available;
     let width = if compact {
         chips
             .get(chosen)
@@ -176,27 +139,40 @@ fn draw_search(frame: &mut Frame, app: &mut App, area: Rect) {
     } else {
         all
     };
-    let [field, chip_area] =
-        Layout::horizontal([Constraint::Fill(1), Constraint::Length(width)]).areas(area);
-    let mut x = chip_area.x + 1;
-    for (index, chip) in chips.iter().enumerate() {
-        if compact && index != chosen {
-            continue;
+    // Prefer the search field when the pane is too narrow for a useful pill.
+    let width = if available >= width + 4 { width } else { 0 };
+    let [field, chip_area, summary_area] = Layout::horizontal([
+        Constraint::Fill(1),
+        Constraint::Length(width),
+        Constraint::Length(summary_width),
+    ])
+    .areas(area);
+    if summary_width > 0 {
+        if let Some(summary) = summary(app) {
+            frame.render_widget(Line::styled(summary, MUTED).right_aligned(), summary_area);
         }
-        let label = format!(" {chip} ");
-        let at = Rect::new(x, area.y, label.chars().count() as u16, 1);
-        let line = if index == chosen {
-            Line::styled(label, app.palette.pill.patch(ACCENT))
-        } else {
-            Line::styled(label, MUTED)
-        };
-        frame.render_widget(line, at);
-        if compact {
-            app.hits.keys.push((at, KeyCode::Char('f')));
-        } else {
-            app.hits.chips.push((at, index));
+    }
+    if width > 0 {
+        let mut x = chip_area.x + 1;
+        for (index, chip) in chips.iter().enumerate() {
+            if compact && index != chosen {
+                continue;
+            }
+            let label = format!(" {chip} ");
+            let at = Rect::new(x, area.y, label.chars().count() as u16, 1).intersection(chip_area);
+            let line = if index == chosen {
+                Line::styled(label, app.palette.pill.patch(ACCENT))
+            } else {
+                Line::styled(label, MUTED)
+            };
+            frame.render_widget(line, at);
+            if compact {
+                app.hits.keys.push((at, KeyCode::Char('f')));
+            } else {
+                app.hits.chips.push((at, index));
+            }
+            x = at.right() + 1;
         }
-        x = at.right() + 1;
     }
 
     frame.render_widget(Block::new().style(app.palette.surface), field);
@@ -204,16 +180,20 @@ fn draw_search(frame: &mut Frame, app: &mut App, area: Rect) {
     let query = app.query().to_owned();
     let prompt = Span::styled(" / ", if app.typing { ACCENT } else { MUTED });
     let [prefix, input, clear] = Layout::horizontal([
-        Constraint::Length(3),
+        Constraint::Length(if field.width >= 3 { 3 } else { 0 }),
         Constraint::Fill(1),
-        Constraint::Length(3),
+        Constraint::Length(if !query.is_empty() && field.width >= 6 {
+            3
+        } else {
+            0
+        }),
     ])
     .areas(field);
     frame.render_widget(Line::from(prompt), prefix);
     let text = if query.is_empty() && !app.typing {
         let placeholder = match &app.logs {
             Some(_) => "search logs",
-            None => search::placeholder(app.section),
+            None => search::placeholder(app.section()),
         };
         Line::styled(placeholder, MUTED)
     } else {
@@ -230,7 +210,7 @@ fn draw_search(frame: &mut Frame, app: &mut App, area: Rect) {
         let column = width.min(input.width.saturating_sub(1));
         frame.set_cursor_position(Position::new(input.x + column, input.y));
     }
-    if !query.is_empty() {
+    if !query.is_empty() && !clear.is_empty() {
         app.hits.keys.push((clear, KeyCode::Delete));
         frame.render_widget(Line::styled(" × ", MUTED), clear);
     }
@@ -239,7 +219,7 @@ fn draw_search(frame: &mut Frame, app: &mut App, area: Rect) {
 /// What the selected container or service can do, as buttons.
 fn actions(app: &App) -> Vec<Button> {
     let mut buttons = Vec::new();
-    match app.section {
+    match app.section() {
         Section::Docker => {
             let Some(container) = app.selected_container() else {
                 return buttons;
@@ -305,6 +285,9 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
 /// until scrolled back.
 fn draw_logs(frame: &mut Frame, app: &mut App, area: Rect) {
     let Some(logs) = &app.logs else { return };
+    if area.is_empty() {
+        return;
+    }
     let (text, style) = match &logs.text {
         Ok(text) => {
             let lines: Vec<&str> = text
@@ -389,7 +372,7 @@ impl Expansion {
         if !app.expanded || app.logs.is_some() || available == 0 {
             return None;
         }
-        let items = match app.section {
+        let items = match app.section() {
             Section::Docker => docker::details(app)?,
             Section::Services => services::details(app)?,
             Section::Disks | Section::System => return None,
@@ -494,29 +477,13 @@ impl Expansion {
     }
 }
 
-/// A centered note for loading, empty and error states.
+/// Loading, empty and error states stay at the top of their content area.
 pub fn message(frame: &mut Frame, area: Rect, text: &str, error: bool) {
     let style = if error { ERROR } else { MUTED };
-    let [_, middle, _] = Layout::vertical([
-        Constraint::Fill(1),
-        Constraint::Length(3),
-        Constraint::Fill(1),
-    ])
-    .areas(area);
     frame.render_widget(
-        Paragraph::new(text)
-            .style(style)
-            .centered()
-            .wrap(Wrap { trim: true }),
-        middle,
+        Paragraph::new(text).style(style).wrap(Wrap { trim: true }),
+        area,
     );
-}
-
-/// A name column as wide as its longest entry, up to `share` of the width,
-/// so the other columns sit beside the names instead of at the far edge.
-pub fn name_column(longest: usize, width: u16, share: f32) -> Constraint {
-    let cap = (f32::from(width) * share) as u16;
-    Constraint::Length((longest as u16).clamp(8, cap.max(8)))
 }
 
 /// Draws a selectable table and records its rows for taps. `None` rows are
@@ -531,12 +498,14 @@ pub fn table(
     widths: &[Constraint],
     empty: &str,
 ) {
+    if area.is_empty() {
+        return;
+    }
     let rows = match loaded {
         None => return message(frame, area, "Loading…", false),
         Some(Err(error)) => return message(frame, area, &error, true),
         Some(Ok(rows)) if rows.is_empty() => {
-            let filtered =
-                app.section != Section::System && app.search[app.section.index()].chip != 0;
+            let filtered = app.section() != Section::System && app.search.chip != 0;
             let empty = if filtered || !app.query().is_empty() {
                 "Nothing matches. Esc clears the search."
             } else {
@@ -550,7 +519,7 @@ pub fn table(
     let count = rows.len();
     let expansion = Expansion::new(app, area);
     let extra = expansion.as_ref().map_or(0, |e| e.height);
-    let state = &mut app.tables[app.section.index()];
+    let state = &mut app.table_state;
     let selected = state.selected();
     let rows: Vec<Row> = rows
         .into_iter()
@@ -566,7 +535,7 @@ pub fn table(
     frame.render_stateful_widget(
         Table::new(rows, widths)
             .header(header.style(MUTED))
-            .column_spacing(2)
+            .column_spacing(1)
             .row_highlight_style(ACCENT)
             .highlight_symbol("› ")
             .highlight_spacing(if selectable {

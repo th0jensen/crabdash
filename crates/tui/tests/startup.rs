@@ -54,6 +54,11 @@ fn check_dashboard(section: &str) -> Result<()> {
     let mut reader = pair.master.try_clone_reader()?;
     let mut writer = pair.master.take_writer()?;
     let (frame, visible) = mpsc::channel();
+    let placeholder = match section {
+        "docker" => "search containers",
+        "system" => "search processes",
+        _ => unreachable!(),
+    };
     let drain = thread::spawn(move || {
         let mut buffer = [0; 4096];
         let mut text = Vec::new();
@@ -65,7 +70,7 @@ fn check_dashboard(section: &str) -> Result<()> {
             if !shown {
                 text.extend_from_slice(&buffer[..count]);
                 let output = String::from_utf8_lossy(&text);
-                if output.contains("Docker") && output.contains("Services") {
+                if output.contains(placeholder) && output.contains("Loading") {
                     shown = true;
                     let _ = frame.send(());
                 } else if text.len() > 64 * 1024 {
@@ -80,7 +85,7 @@ fn check_dashboard(section: &str) -> Result<()> {
     let result = (|| -> Result<()> {
         visible
             .recv_timeout(Duration::from_secs(10))
-            .context("Dashboard did not draw its section tabs")?;
+            .context("Dashboard did not draw its fixed panel")?;
         writer.write_all(b"q")?;
         writer.flush()?;
         let deadline = Instant::now() + Duration::from_secs(5);

@@ -1,7 +1,6 @@
 //! Pointer input from touch clients such as Rex for iOS, following ramp: a tap
 //! is a press and release on the same cell with no drag between, so a swipe or
 //! a selection drag never activates a control. The wheel scrolls content.
-use crate::section::Section;
 use ratatui::{
     crossterm::event::KeyCode,
     layout::{Position, Rect},
@@ -15,6 +14,10 @@ pub struct Pointer {
 impl Pointer {
     pub fn press(&mut self, at: Position) {
         self.down = Some((at, false));
+    }
+
+    pub fn cancel(&mut self) {
+        self.down = None;
     }
 
     pub fn drag(&mut self) {
@@ -32,7 +35,6 @@ impl Pointer {
 /// What the last frame drew where, so a tap can find its target.
 #[derive(Default)]
 pub struct Hits {
-    pub tabs: Vec<(Rect, Section)>,
     /// Buttons, pills and key hints, each standing for the key it presses.
     pub keys: Vec<(Rect, KeyCode)>,
     /// Each visible table row's first line and index. An expanded row's
@@ -54,13 +56,6 @@ impl Hits {
             .iter()
             .find(|(area, _)| area.contains(at))
             .map(|(_, key)| *key)
-    }
-
-    pub fn tab(&self, at: Position) -> Option<Section> {
-        self.tabs
-            .iter()
-            .find(|(area, _)| area.contains(at))
-            .map(|(_, section)| *section)
     }
 
     pub fn chip(&self, at: Position) -> Option<usize> {
