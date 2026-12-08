@@ -37,6 +37,10 @@ From a checkout: `cargo install --locked --path crates/tui`.
 crabdash-tui [docker|disks|services|system]
 ```
 
+For slow launches, set `CRABDASH_STARTUP_TRACE` to a local log file before
+starting Crabdash. It records elapsed times for terminal setup, the first frame
+and the first data update without logging terminal contents or secrets.
+
 The borderless dashboard fills its Rex pane. Tap the top tabs to switch sections,
 the search field to type, and chips to filter or sort. Tap a container or service
 to expand its metadata and action buttons in place; tap again to collapse it.

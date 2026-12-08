@@ -85,25 +85,48 @@ pub struct App {
     quit: bool,
 }
 
-pub fn run(section: Section) -> Result<()> {
-    let (requests, updates) = poll::spawn(section);
-    let mut terminal = ratatui::try_init()?;
+pub fn run(section: Section, trace: &mut crate::startup::Trace) -> Result<()> {
+    let mut terminal = match ratatui::try_init() {
+        Ok(terminal) => terminal,
+        Err(error) => {
+            ratatui::restore();
+            return Err(error.into());
+        }
+    };
+    trace.mark("terminal-initialized");
     let mut app = App {
         section,
         palette: Palette::query(),
         resume: Resume::new(),
         ..App::default()
     };
-    let result = execute!(stdout(), EnableMouseCapture)
-        .and_then(|()| Reporter::start(&mut stdout()))
-        .map_err(anyhow::Error::from)
-        .and_then(|()| app.event_loop(&mut terminal, &requests, &updates));
+    let result = (|| -> Result<()> {
+        // Flush a loading frame before starting collectors, refreshing the
+        // Rex config or emitting Rex-specific status and resume reports.
+        terminal.draw(|frame| view::draw(frame, &mut app))?;
+        trace.mark("first-frame");
+        execute!(stdout(), EnableMouseCapture)?;
+        trace.mark("mouse-enabled");
+        Reporter::start(&mut stdout())?;
+        app.reporter.send(&mut stdout(), app.report())?;
+        trace.mark("status-reported");
+        app.resume.send(&mut stdout(), section)?;
+        trace.mark("resume-reported");
+
+        let (requests, updates) = poll::spawn(section);
+        std::thread::spawn(|| {
+            let _ = crate::rex::refresh();
+        });
+        trace.mark("workers-started");
+        app.event_loop(&mut terminal, &requests, &updates, trace)
+    })();
     if result.is_ok() {
         let _ = app.resume.clear(&mut stdout());
     }
     let _ = Reporter::finish(&mut stdout());
     let _ = execute!(stdout(), DisableMouseCapture);
     ratatui::restore();
+    trace.mark("terminal-restored");
     result
 }
 
@@ -113,9 +136,15 @@ impl App {
         terminal: &mut DefaultTerminal,
         requests: &Sender<Request>,
         updates: &Receiver<Update>,
+        trace: &mut crate::startup::Trace,
     ) -> Result<()> {
+        let mut received_data = false;
         while !self.quit {
             while let Ok(update) = updates.try_recv() {
+                if !received_data {
+                    trace.mark("first-data");
+                    received_data = true;
+                }
                 self.apply(update);
             }
             if let Some(logs) = self.paging.take() {
