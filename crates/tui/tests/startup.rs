@@ -10,17 +10,26 @@ use std::{
 };
 
 #[test]
-fn dashboard_draws_and_quits_without_waiting_for_machine_data() -> Result<()> {
+fn docker_draws_and_quits_without_waiting_for_machine_data() -> Result<()> {
+    check_terminal("docker")
+}
+
+#[test]
+fn system_draws_and_quits_without_waiting_for_machine_data() -> Result<()> {
+    check_terminal("system")
+}
+
+fn check_terminal(section: &'static str) -> Result<()> {
     let (done, result) = mpsc::channel();
     thread::spawn(move || {
-        let _ = done.send(check_dashboard());
+        let _ = done.send(check_dashboard(section));
     });
     result
         .recv_timeout(Duration::from_secs(25))
         .context("Dashboard terminal smoke test timed out")?
 }
 
-fn check_dashboard() -> Result<()> {
+fn check_dashboard(section: &str) -> Result<()> {
     let pair = native_pty_system().openpty(PtySize {
         rows: 24,
         cols: 100,
@@ -28,13 +37,19 @@ fn check_dashboard() -> Result<()> {
         pixel_height: 0,
     })?;
     let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_crabdash-tui"));
-    command.arg("system");
+    command.arg(section);
     command.env("TERM", "xterm-256color");
     command.env("OSC7577_TOKEN", "startup-test");
+    let trace = std::env::temp_dir().join(format!(
+        "crabdash-startup-trace-{section}-{}.log",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&trace);
+    command.env("CRABDASH_STARTUP_TRACE", &trace);
     // Never refresh the developer's installed Rex config during a smoke test.
     command.env(
         "REX_CONFIG",
-        std::env::temp_dir().join(format!("crabdash-startup-{}", std::process::id())),
+        std::env::temp_dir().join(format!("crabdash-startup-{section}-{}", std::process::id())),
     );
     let mut reader = pair.master.try_clone_reader()?;
     let mut writer = pair.master.take_writer()?;
@@ -84,5 +99,27 @@ fn check_dashboard() -> Result<()> {
     drop(writer);
     drop(pair.master);
     let _ = drain.join();
-    result
+    let trace_text = std::fs::read_to_string(&trace);
+    let _ = std::fs::remove_file(&trace);
+    result?;
+    let trace_text = trace_text.context("Missing startup trace")?;
+    let phases: Vec<_> = trace_text
+        .lines()
+        .filter_map(|line| line.rsplit_once(' ').map(|(_, phase)| phase))
+        .filter(|phase| *phase != "first-data")
+        .collect();
+    assert_eq!(
+        phases,
+        [
+            "main",
+            "terminal-initialized",
+            "first-frame",
+            "mouse-enabled",
+            "status-reported",
+            "resume-reported",
+            "workers-started",
+            "terminal-restored"
+        ]
+    );
+    Ok(())
 }

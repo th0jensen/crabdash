@@ -9,6 +9,7 @@ mod resume;
 mod rex;
 mod search;
 mod section;
+mod startup;
 mod touch;
 mod view;
 
@@ -30,6 +31,7 @@ esc clear or close, q quit. Tap tabs, chips, the search field and rows;
 swipe to scroll.";
 
 fn main() -> Result<()> {
+    let mut trace = startup::Trace::new();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
@@ -39,20 +41,12 @@ fn main() -> Result<()> {
         ["rex", "uninstall"] => println!("{}", rex::uninstall()?),
         ["list", kind] => command::list(kind)?,
         ["act", kind, id, action] => command::act(kind, id, action)?,
-        [] => open(Section::default())?,
+        [] => app::run(Section::default(), &mut trace)?,
         [name] => match Section::parse(name) {
-            Some(section) => open(section)?,
+            Some(section) => app::run(section, &mut trace)?,
             None => bail!("Unknown section {name:?}.\n\n{USAGE}"),
         },
         _ => bail!("{USAGE}"),
     }
     Ok(())
-}
-
-fn open(section: Section) -> Result<()> {
-    // Config I/O and Rex reload must not delay the dashboard’s first frame.
-    std::thread::spawn(|| {
-        let _ = rex::refresh();
-    });
-    app::run(section)
 }
