@@ -25,7 +25,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP/crabdash-install.
 The Windows installer downloads the matching release into `~/.local/bin`,
 adds that directory to your user PATH, and installs the Rex plugin directly.
 Open a new terminal for PATH changes to take effect. If you already downloaded
-the executable, pass `-BinaryPath C:\path\to\crabdash-tui.exe` to the script.
+a release ZIP, run its included `install.ps1` beside `crabdash-tui.exe`.
+For a standalone executable, pass `-BinaryPath C:\path\to\crabdash-tui.exe`.
 Windows uses the built-in log viewer.
 
 From a checkout: `cargo install --locked --path crates/tui`.
