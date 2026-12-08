@@ -1,7 +1,6 @@
-//! CPU, cores, memory, GPUs and I/O beside or above the busiest processes.
-//! The layout follows the pane: a wide pane puts the meters in a column left
-//! of the processes, a narrow one stacks them, and each part grows or gives
-//! way as rows allow, with the processes keeping enough rows to be useful.
+//! System meters and activity above a full-width process table. Wide panes
+//! use the right of the meter area for interface and disk details, without
+//! moving the process table to another column when a divider is resized.
 use super::{ACCENT, HIGHLIGHT, MUTED, message, pack, table};
 use crate::app::App;
 use machines::resources::ResourceUsage;
@@ -18,8 +17,8 @@ use utils::disks::format_bytes;
 const PROCESSES: u16 = 7;
 /// A core's cell in the grid: its number, bar and percentage.
 const CORE_CELL: u16 = 13;
-/// Panes at least this wide put the meters beside the processes.
-const SIDE_BY_SIDE: u16 = 100;
+/// Panes at least this wide have room for a separate I/O column.
+const RATES_COLUMN: u16 = 100;
 /// The CPU history's tallest height.
 const CHART: u16 = 8;
 
@@ -30,42 +29,35 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         Some(Ok(usage)) => usage.clone(),
     };
     let history: Vec<u64> = app.cpu_history.iter().copied().collect();
-    if area.width >= SIDE_BY_SIDE && area.height >= 10 {
-        let meters = (area.width * 2 / 5).clamp(44, 72);
-        let [left, _, right] = Layout::horizontal([
-            Constraint::Length(meters),
-            Constraint::Length(3),
-            Constraint::Fill(1),
-        ])
-        .areas(area);
-        let plan = Plan::new(&usage, left.width, left.height);
-        // The chart stops growing at a readable height; the busiest
-        // interfaces and disks take what is left.
-        let chart = left.height.saturating_sub(plan.fixed).min(CHART);
-        let [meters, _, rates] = Layout::vertical([
-            Constraint::Length(plan.fixed + chart),
-            Constraint::Length(1),
-            Constraint::Fill(1),
-        ])
-        .areas(left);
-        draw_meters(frame, meters, &usage, &history, &plan, meters.height);
-        draw_rates(frame, rates, &usage);
-        return process_table(frame, app, right);
-    }
+    let rates_width = if area.width >= RATES_COLUMN {
+        (area.width / 3).clamp(40, 54)
+    } else {
+        0
+    };
+    let gap = u16::from(rates_width > 0) * 2;
+    let meter_width = area.width.saturating_sub(rates_width + gap);
     let reserved = PROCESSES.min(area.height / 2);
-    let plan = Plan::new(&usage, area.width, area.height.saturating_sub(reserved));
+    let plan = Plan::new(&usage, meter_width, area.height.saturating_sub(reserved));
     let rest = area.height.saturating_sub(plan.fixed);
-    // Tall panes give the CPU history a share of what the processes leave.
-    let history_rows = match rest.saturating_sub(PROCESSES) {
-        spare if spare >= 4 => (spare / 3).clamp(2, CHART),
+    let history_rows = match rest.saturating_sub(reserved) {
+        spare if spare >= 4 && !history.is_empty() => (spare / 3).clamp(2, CHART),
         _ => 0,
     };
-    let [meters, processes] = Layout::vertical([
+    let [top, processes] = Layout::vertical([
         Constraint::Length(plan.fixed + history_rows),
         Constraint::Fill(1),
     ])
     .areas(area);
+    let [meters, _, rates] = Layout::horizontal([
+        Constraint::Fill(1),
+        Constraint::Length(gap),
+        Constraint::Length(rates_width),
+    ])
+    .areas(top);
     draw_meters(frame, meters, &usage, &history, &plan, meters.height);
+    if rates_width > 0 {
+        draw_rates(frame, rates, &usage);
+    }
     process_table(frame, app, processes);
 }
 
@@ -81,7 +73,7 @@ enum Cores {
 impl Cores {
     fn rows(self) -> u16 {
         match self {
-            Self::Grid { rows, .. } => rows + 1,
+            Self::Grid { rows, .. } => rows,
             Self::Strip { rows } => rows,
             Self::Hidden => 0,
         }
@@ -105,7 +97,7 @@ impl Plan {
         .min(budget);
         let mut activity = activity(usage, width);
         activity.truncate(usize::from(budget.saturating_sub(gauges)));
-        let base = (gauges + activity.len() as u16 + 1).min(budget);
+        let base = (gauges + activity.len() as u16).min(budget);
         let cores = core_layout(usage.cores.len() as u16, width, budget.saturating_sub(base));
         Self {
             gauges,
@@ -123,7 +115,7 @@ fn core_layout(cores: u16, width: u16, rows: u16) -> Cores {
     }
     let columns = ((width + 2) / (CORE_CELL + 2)).max(1);
     let grid = cores.div_ceil(columns);
-    if grid < rows {
+    if grid <= rows {
         return Cores::Grid {
             columns,
             rows: grid,
@@ -145,11 +137,10 @@ fn draw_meters(
     plan: &Plan,
     height: u16,
 ) {
-    let [gauges, cores, activity, _, chart] = Layout::vertical([
+    let [gauges, cores, activity, chart] = Layout::vertical([
         Constraint::Length(plan.gauges),
         Constraint::Length(plan.cores.rows()),
         Constraint::Length(plan.activity.len() as u16),
-        Constraint::Length(1),
         Constraint::Length(height.saturating_sub(plan.fixed)),
     ])
     .areas(area);
@@ -203,6 +194,9 @@ fn draw_meters(
     draw_cores(frame, cores, usage, plan.cores);
     frame.render_widget(ratatui::text::Text::from(plan.activity.clone()), activity);
     if chart.height > 0 {
+        let [label, chart] =
+            Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(chart);
+        frame.render_widget(Line::styled("CPU history", MUTED), label);
         let start = history.len().saturating_sub(usize::from(chart.width));
         frame.render_widget(
             Sparkline::default()
@@ -393,12 +387,16 @@ fn draw_rates(frame: &mut Frame, area: Rect, usage: &ResourceUsage) {
             rate_line(&disk.id, "r", read, "w", write),
         ));
     }
-    if rows.is_empty() || area.height < 2 {
+    if area.height < 2 {
         return;
     }
     rows.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut lines = vec![Line::styled("Interfaces and disks", MUTED)];
-    lines.extend(rows.into_iter().map(|(_, line)| line));
+    if rows.is_empty() {
+        lines.push(Line::styled("No activity readings.", MUTED));
+    } else {
+        lines.extend(rows.into_iter().map(|(_, line)| line));
+    }
     frame.render_widget(ratatui::text::Text::from(lines), area);
 }
 
@@ -430,7 +428,7 @@ pub fn uptime(seconds: f64) -> String {
 /// Processes in the chosen order, the sorted column's heading in the accent.
 /// Wider panes add the user.
 fn process_table(frame: &mut Frame, app: &mut App, area: Rect) {
-    let sort = app.search[crate::section::Section::System.index()].chip;
+    let sort = app.search.chip;
     let with_user = area.width >= 70;
     let rows = app
         .visible_processes()
@@ -484,7 +482,7 @@ fn process_table(frame: &mut Frame, app: &mut App, area: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use machines::resources::{CpuUsage, GpuSample, MemorySample, ProcessUsage};
+    use machines::resources::{CpuUsage, GpuSample, MemorySample, NetworkUsage, ProcessUsage};
     use ratatui::{Terminal, backend::TestBackend};
 
     fn sample() -> ResourceUsage {
@@ -515,7 +513,11 @@ mod tests {
             }]),
             process_count: Some(1),
             processes_truncated: false,
-            network: None,
+            network: Some(vec![NetworkUsage {
+                id: "eth0".into(),
+                received_bytes_per_second: Some(1_000_000.0),
+                sent_bytes_per_second: Some(200_000.0),
+            }]),
             disks: None,
             gpus: Some(vec![GpuSample {
                 id: "gpu0".into(),
@@ -531,10 +533,10 @@ mod tests {
     }
 
     #[test]
-    fn meters_and_processes_reflow_together_without_losing_readings() -> anyhow::Result<()> {
-        let mut app = App::default();
-        app.section = crate::section::Section::System;
+    fn meters_and_processes_stay_in_the_same_order_without_losing_readings() -> anyhow::Result<()> {
+        let mut app = App::new(crate::section::Section::System);
         app.usage = Some(Ok(sample()));
+        app.cpu_history.extend([30, 35, 70, 48, 37]);
         let mut terminal = Terminal::new(TestBackend::new(130, 32))?;
         for (width, height) in [(130, 32), (46, 30), (46, 12), (130, 32)] {
             terminal.backend_mut().resize(width, height);
@@ -553,13 +555,21 @@ mod tests {
                     "{value} missing at {width}×{height}:\n{screen}"
                 );
             }
+            if width >= RATES_COLUMN {
+                assert!(screen.contains("Interfaces and disks"));
+                assert!(screen.contains("eth0"));
+                assert!(screen.contains("CPU history"));
+            }
             let cpu = lines.iter().position(|line| line.contains("CPU "));
             let processes = lines.iter().position(|line| line.contains("Process "));
-            if width >= 100 {
-                assert_eq!(cpu, processes, "wide panes place meters beside processes");
-            } else {
-                assert!(cpu < processes, "narrow panes stack meters above processes");
-            }
+            assert!(
+                cpu < processes,
+                "meters remain above processes at every width"
+            );
+            assert!(
+                lines[processes.unwrap_or_default()].starts_with("Process"),
+                "processes remain left anchored"
+            );
         }
         Ok(())
     }

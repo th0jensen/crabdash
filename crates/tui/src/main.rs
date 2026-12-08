@@ -20,14 +20,14 @@ const USAGE: &str = "\
 crabdash-tui: Crabdash's dashboard for this machine, in the terminal
 
 Usage:
-  crabdash-tui [docker|disks|services|system]   open the dashboard at a section
+  crabdash-tui [docker|disks|services|system]   open a fixed dashboard panel
   crabdash-tui rex install | uninstall          add Crabdash to Rex's command palette
   crabdash-tui list docker|services             containers or services as JSON rows
   crabdash-tui act docker|services ID ACTION    start, stop, restart, pause, unpause or logs
 
-Keys: left/right or 1-4 switch sections, / search, f/F next/previous filter,
+Keys: / search, f/F next/previous filter,
 j/k select, tab/enter expand, s start/stop, r restart, p pause, l logs,
-esc clear or close, q quit. Tap tabs, chips, the search field and rows;
+esc clear or close, q quit. Tap chips, the search field and rows;
 swipe to scroll.";
 
 fn main() -> Result<()> {

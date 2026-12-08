@@ -34,17 +34,4 @@ impl Section {
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|section| section.name() == name)
     }
-
-    pub fn index(self) -> usize {
-        Self::ALL
-            .iter()
-            .position(|section| *section == self)
-            .unwrap_or_default()
-    }
-
-    /// The next section, or the previous one with `step = -1`, wrapping around.
-    pub fn step(self, step: isize) -> Self {
-        let count = Self::ALL.len() as isize;
-        Self::ALL[(self.index() as isize + step).rem_euclid(count) as usize]
-    }
 }

@@ -1,5 +1,5 @@
 //! System services by name; actions apply to the selected row.
-use super::{MUTED, detail, name_column, state_style, table};
+use super::{MUTED, detail, state_style, table};
 use crate::app::App;
 use ratatui::{
     Frame,
@@ -11,7 +11,6 @@ use ratatui::{
 pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     let services = app.visible_services();
     let name = |s: &str| s.trim_end_matches(".service").to_owned();
-    let longest = services.iter().map(|s| name(&s.name).chars().count()).max();
     let loaded = app.services.as_ref().map(|loaded| {
         loaded.as_ref().map_err(Clone::clone).map(|_| {
             services
@@ -37,7 +36,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         Row::new(["Service", "State", "Description"]),
         &[
             if described {
-                name_column(longest.unwrap_or_default(), area.width, 0.4)
+                Constraint::Percentage(40)
             } else {
                 Constraint::Fill(1)
             },

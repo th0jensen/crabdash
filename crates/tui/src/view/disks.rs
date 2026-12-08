@@ -1,5 +1,5 @@
 //! Disks with their partitions and mounts, flattened into indented rows.
-use super::{MUTED, name_column, state_style, table};
+use super::{MUTED, state_style, table};
 use crate::app::App;
 use ratatui::{
     Frame,
@@ -42,10 +42,6 @@ pub fn rows<'a>(disks: &[&'a Disk]) -> Vec<(usize, &'a str, Option<&'a str>, Opt
 pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     let disks = app.visible_disks();
     let rows_shown = rows(&disks);
-    let longest = rows_shown
-        .iter()
-        .map(|(depth, name, ..)| name.chars().count() + depth * 2)
-        .max();
     let loaded = app.disks.as_ref().map(|loaded| {
         loaded.as_ref().map_err(Clone::clone).map(|_| {
             rows_shown
@@ -79,7 +75,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         loaded,
         Row::new(["Disk", "Size", "Status"]),
         &[
-            name_column(longest.unwrap_or_default(), area.width, 0.5),
+            Constraint::Percentage(50),
             Constraint::Length(9),
             Constraint::Fill(1),
         ],

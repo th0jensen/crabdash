@@ -1,5 +1,5 @@
 //! Containers with their state; actions apply to the selected row.
-use super::{MUTED, detail, name_column, state_style, table};
+use super::{MUTED, detail, state_style, table};
 use crate::{app::App, poll::short_id};
 use ratatui::{
     Frame,
@@ -10,7 +10,6 @@ use ratatui::{
 
 pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     let containers = app.visible_containers();
-    let longest = containers.iter().map(|c| c.name.chars().count()).max();
     let rows = app.docker.as_ref().map(|docker| {
         docker.as_ref().map_err(Clone::clone).map(|_| {
             containers
@@ -25,7 +24,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
                 .collect()
         })
     });
-    // Columns sit beside the names; narrow panes drop the ID.
+    // Narrow panes drop the ID; the name gets the remaining width.
     let id = if area.width >= 40 { 12 } else { 0 };
     table(
         frame,
@@ -34,7 +33,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         rows,
         Row::new(["Name", "State", "ID"]),
         &[
-            name_column(longest.unwrap_or_default(), area.width, 0.6),
+            Constraint::Fill(1),
             Constraint::Length(10),
             Constraint::Length(id),
         ],
