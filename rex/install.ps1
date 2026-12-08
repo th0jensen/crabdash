@@ -1,4 +1,3 @@
-# Native Windows installer. Run without Amber; no administrator access needed.
 [CmdletBinding()]
 param(
     [string]$InstallDir = (Join-Path $HOME '.local\bin'),
@@ -8,14 +7,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $InstallDir = [IO.Path]::GetFullPath($InstallDir)
 $exe = Join-Path $InstallDir 'crabdash-tui.exe'
-# When run from an extracted release ZIP, use its executable without downloading it again.
 if (-not $BinaryPath -and $PSScriptRoot) {
     $bundled = Join-Path $PSScriptRoot 'crabdash-tui.exe'
     if (Test-Path -LiteralPath $bundled -PathType Leaf) {
         $BinaryPath = $bundled
     }
 }
-# Rex.exe is the desktop launcher. Require the console CLI.
 $rexCli = Get-Command rex.com -CommandType Application -ErrorAction SilentlyContinue
 $installedCli = $env:LOCALAPPDATA -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Superlogical/Rex/rex.com') -PathType Leaf)
 if (-not $rexCli -and -not $installedCli) {
@@ -27,8 +24,6 @@ try {
     if ($BinaryPath) {
         $source = (Resolve-Path -LiteralPath $BinaryPath).ProviderPath
     } else {
-        # Windows PowerShell 5.1 does not reliably expose RuntimeInformation.OSArchitecture.
-        # WOW64 supplies the host architecture separately from the process architecture.
         $architecture = $env:PROCESSOR_ARCHITEW6432
         if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
         if (-not $architecture) { throw 'Could not determine the Windows processor architecture.' }
@@ -58,8 +53,6 @@ try {
         throw "Crabdash's Rex plugin installation failed (exit $LASTEXITCODE)."
     }
 
-    # Update only the user PATH, not the combined system/process PATH.
-    # Preserve existing entries, and make repeat installs idempotent.
     function Add-BinToPath([string]$existing) {
         $entries = @($existing -split ';' | Where-Object { $_ })
         foreach ($entry in $entries) {
