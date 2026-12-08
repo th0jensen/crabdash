@@ -8,6 +8,13 @@ param(
 $ErrorActionPreference = 'Stop'
 $InstallDir = [IO.Path]::GetFullPath($InstallDir)
 $exe = Join-Path $InstallDir 'crabdash-tui.exe'
+# When run from an extracted release ZIP, use its executable without downloading it again.
+if (-not $BinaryPath -and $PSScriptRoot) {
+    $bundled = Join-Path $PSScriptRoot 'crabdash-tui.exe'
+    if (Test-Path -LiteralPath $bundled -PathType Leaf) {
+        $BinaryPath = $bundled
+    }
+}
 # Rex.exe is the desktop launcher. Require the console CLI.
 $rexCli = Get-Command rex.com -CommandType Application -ErrorAction SilentlyContinue
 $installedCli = $env:LOCALAPPDATA -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Superlogical/Rex/rex.com') -PathType Leaf)
@@ -20,11 +27,15 @@ try {
     if ($BinaryPath) {
         $source = (Resolve-Path -LiteralPath $BinaryPath).ProviderPath
     } else {
-        $architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
-        switch ($architecture.ToString()) {
-            'X64'   { $target = 'x86_64-pc-windows-msvc' }
-            'Arm64' { $target = 'aarch64-pc-windows-msvc' }
-            default { throw "No Windows release for $architecture." }
+        # Windows PowerShell 5.1 does not reliably expose RuntimeInformation.OSArchitecture.
+        # WOW64 supplies the host architecture separately from the process architecture.
+        $architecture = $env:PROCESSOR_ARCHITEW6432
+        if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
+        if (-not $architecture) { throw 'Could not determine the Windows processor architecture.' }
+        switch ($architecture) {
+            'AMD64' { $target = 'x86_64-pc-windows-msvc' }
+            'ARM64' { $target = 'aarch64-pc-windows-msvc' }
+            default { throw "No supported Windows release for architecture '$architecture' (expected AMD64 or ARM64)." }
         }
         New-Item -ItemType Directory -Path $tempDir | Out-Null
         $archive = Join-Path $tempDir 'crabdash.zip'
