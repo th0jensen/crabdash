@@ -21,7 +21,7 @@ use ratatui::{
         },
         execute,
     },
-    layout::Position,
+    layout::{Position, Rect},
     widgets::TableState,
 };
 use services::{ServiceAction, docker::DockerAction};
@@ -54,17 +54,16 @@ pub struct Logs {
 
 #[derive(Default)]
 pub struct App {
-    pub section: Section,
+    section: Section,
     pub usage: Option<Result<ResourceUsage, String>>,
     pub cpu_history: VecDeque<u64>,
     pub docker: Option<Result<Vec<Container>, String>>,
     pub disks: Option<Result<Vec<Disk>, String>>,
     pub services: Option<Result<Vec<ServiceItem>, String>>,
-    /// Each section's query and chip.
-    pub search: [Search; 4],
+    pub search: Search,
     /// Keys go to the search field.
     pub typing: bool,
-    pub tables: [TableState; 4],
+    pub table_state: TableState,
     /// The selected container or service shows its details and actions
     /// under its row, and keeps doing so as the selection moves.
     pub expanded: bool,
@@ -82,6 +81,7 @@ pub struct App {
     paging: Option<Logs>,
     pub hits: Hits,
     pointer: Pointer,
+    frame_area: Option<Rect>,
     quit: bool,
 }
 
@@ -95,10 +95,9 @@ pub fn run(section: Section, trace: &mut crate::startup::Trace) -> Result<()> {
     };
     trace.mark("terminal-initialized");
     let mut app = App {
-        section,
         palette: Palette::query(),
         resume: Resume::new(),
-        ..App::default()
+        ..App::new(section)
     };
     let result = (|| -> Result<()> {
         // Flush a loading frame before starting collectors, refreshing the
@@ -131,6 +130,25 @@ pub fn run(section: Section, trace: &mut crate::startup::Trace) -> Result<()> {
 }
 
 impl App {
+    pub fn new(section: Section) -> Self {
+        Self {
+            section,
+            ..Self::default()
+        }
+    }
+
+    pub fn section(&self) -> Section {
+        self.section
+    }
+
+    pub fn begin_frame(&mut self, area: Rect) {
+        if self.frame_area != Some(area) {
+            self.pointer.cancel();
+            self.frame_area = Some(area);
+        }
+        self.hits = Hits::default();
+    }
+
     fn event_loop(
         &mut self,
         terminal: &mut DefaultTerminal,
@@ -155,14 +173,11 @@ impl App {
             self.reporter.send(&mut stdout(), self.report())?;
             self.resume.send(&mut stdout(), self.section)?;
             if event::poll(Duration::from_millis(200))? {
-                let previous = self.section;
                 match event::read()? {
                     Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, requests),
                     Event::Mouse(mouse) => self.mouse(mouse, requests),
+                    Event::Resize(_, _) => self.pointer.cancel(),
                     _ => {}
-                }
-                if self.section != previous {
-                    let _ = requests.send(Request::Show(self.section));
                 }
             }
         }
@@ -171,12 +186,12 @@ impl App {
 
     fn apply(&mut self, update: Update) {
         match update {
-            Update::UsagePreview(usage) => {
+            Update::UsagePreview(usage) if self.section == Section::System => {
                 if self.usage.is_none() {
                     self.usage = Some(Ok(usage));
                 }
             }
-            Update::Usage(usage) => {
+            Update::Usage(usage) if self.section == Section::System => {
                 if let Ok(usage) = &usage {
                     let percent = usage.cpu_percent.unwrap_or_default().round() as u64;
                     if self.cpu_history.len() == HISTORY {
@@ -186,25 +201,25 @@ impl App {
                 }
                 self.usage = Some(usage);
             }
-            Update::Docker(docker) => {
+            Update::Docker(docker) if self.section == Section::Docker => {
                 let selected = self.selected_container().map(|c| c.id.clone());
                 self.docker = Some(docker);
                 if let Some(id) = selected {
                     let index = self.visible_containers().iter().position(|c| c.id == id);
-                    self.tables[Section::Docker.index()].select(index);
-                    if index.is_none() && self.section == Section::Docker {
+                    self.table_state.select(index);
+                    if index.is_none() {
                         self.expanded = false;
                     }
                 }
             }
-            Update::Disks(disks) => self.disks = Some(disks),
-            Update::Services(services) => {
+            Update::Disks(disks) if self.section == Section::Disks => self.disks = Some(disks),
+            Update::Services(services) if self.section == Section::Services => {
                 let selected = self.selected_service().map(|s| s.name.clone());
                 self.services = Some(services);
                 if let Some(name) = selected {
                     let index = self.visible_services().iter().position(|s| s.name == name);
-                    self.tables[Section::Services.index()].select(index);
-                    if index.is_none() && self.section == Section::Services {
+                    self.table_state.select(index);
+                    if index.is_none() {
                         self.expanded = false;
                     }
                 }
@@ -237,6 +252,7 @@ impl App {
                 self.details = None;
                 self.status = Some(result);
             }
+            _ => return,
         }
         self.clamp_selection();
     }
@@ -302,16 +318,12 @@ impl App {
         }
     }
 
-    fn current_search(&self, section: Section) -> &Search {
-        &self.search[section.index()]
-    }
-
     /// Containers matching the query and the running or stopped chip.
     pub fn visible_containers(&self) -> Vec<&Container> {
         let Some(Ok(containers)) = &self.docker else {
             return Vec::new();
         };
-        let search = self.current_search(Section::Docker);
+        let search = &self.search;
         containers
             .iter()
             .filter(|c| match search.chip {
@@ -328,7 +340,7 @@ impl App {
         let Some(Ok(services)) = &self.services else {
             return Vec::new();
         };
-        let search = self.current_search(Section::Services);
+        let search = &self.search;
         let mut services: Vec<_> = services
             .iter()
             .filter(|service| match search.chip {
@@ -350,7 +362,7 @@ impl App {
         let Some(Ok(disks)) = &self.disks else {
             return Vec::new();
         };
-        let search = self.current_search(Section::Disks);
+        let search = &self.search;
         disks
             .iter()
             .filter(|disk| match search.chip {
@@ -371,7 +383,7 @@ impl App {
         let Some(Ok(usage)) = &self.usage else {
             return Vec::new();
         };
-        let search = self.current_search(Section::System);
+        let search = &self.search;
         let mut processes: Vec<_> = usage
             .processes
             .iter()
@@ -409,14 +421,14 @@ impl App {
     pub fn query(&self) -> &str {
         match &self.logs {
             Some(logs) => &logs.query,
-            None => &self.current_search(self.section).query,
+            None => &self.search.query,
         }
     }
 
     fn query_mut(&mut self) -> &mut String {
         match &mut self.logs {
             Some(logs) => &mut logs.query,
-            None => &mut self.search[self.section.index()].query,
+            None => &mut self.search.query,
         }
     }
 
@@ -438,7 +450,7 @@ impl App {
         if self.logs.is_some() || chips == 0 {
             return;
         }
-        self.search[self.section.index()].chip = chip % chips;
+        self.search.chip = chip % chips;
         self.refilter();
     }
 
@@ -453,7 +465,7 @@ impl App {
     }
 
     fn table(&mut self) -> &mut TableState {
-        &mut self.tables[self.section.index()]
+        &mut self.table_state
     }
 
     fn clamp_selection(&mut self) {
@@ -506,22 +518,19 @@ impl App {
         }
     }
 
-    fn switch(&mut self, section: Section) {
-        self.section = section;
-        self.typing = false;
-        self.logs = None;
-        self.expanded = false;
-        self.status = None;
-        self.clamp_selection();
-    }
-
     pub fn selected_container(&self) -> Option<&Container> {
-        let index = self.tables[Section::Docker.index()].selected()?;
+        if self.section != Section::Docker {
+            return None;
+        }
+        let index = self.table_state.selected()?;
         self.visible_containers().get(index).copied()
     }
 
     pub fn selected_service(&self) -> Option<&ServiceItem> {
-        let index = self.tables[Section::Services.index()].selected()?;
+        if self.section != Section::Services {
+            return None;
+        }
+        let index = self.table_state.selected()?;
         self.visible_services().get(index).copied()
     }
 
@@ -577,8 +586,7 @@ impl App {
         self.press(key.code, requests);
     }
 
-    /// Edits the search field while it has the keys. Keys that move or
-    /// switch, such as arrows and Tab, fall through to the dashboard.
+    /// Edits the search field while it has the keys. Keys that move, such as arrows and Tab, fall through to the dashboard.
     fn edit(&mut self, key: KeyEvent) -> bool {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
@@ -618,23 +626,16 @@ impl App {
             KeyCode::Esc if self.expanded => self.expanded = false,
             KeyCode::Esc => self.quit = true,
             KeyCode::Tab | KeyCode::Enter => self.toggle(),
-            KeyCode::Right | KeyCode::Char(']') => self.switch(self.section.step(1)),
-            KeyCode::BackTab | KeyCode::Left | KeyCode::Char('[') => {
-                self.switch(self.section.step(-1));
-            }
-            KeyCode::Char(digit @ '1'..='4') => {
-                self.switch(Section::ALL[digit as usize - '1' as usize]);
-            }
             KeyCode::Up | KeyCode::Char('k') => self.move_selection(-1),
             KeyCode::Down | KeyCode::Char('j') => self.move_selection(1),
             KeyCode::PageUp => self.move_selection(-10),
             KeyCode::PageDown => self.move_selection(10),
             KeyCode::Home => self.move_selection(isize::MIN / 2),
             KeyCode::End => self.move_selection(isize::MAX / 2),
-            KeyCode::Char('f') => self.choose_chip(self.search[self.section.index()].chip + 1),
+            KeyCode::Char('f') => self.choose_chip(self.search.chip + 1),
             KeyCode::Char('F') => {
                 let chips = search::chips(self.section).len().max(1);
-                self.choose_chip(self.search[self.section.index()].chip + chips - 1);
+                self.choose_chip(self.search.chip + chips - 1);
             }
             code if self.logs.is_none() && !self.acting => {
                 if let Some((action, label)) = self.action(code) {
@@ -661,7 +662,7 @@ impl App {
         }
     }
 
-    /// A tap on a button presses its key; on a tab or chip chooses it; on the
+    /// A tap on a button presses its key; on a chip chooses it; on the
     /// search field gives it the keys; on a row selects it and, for containers
     /// and services, opens its actions.
     fn tap(&mut self, at: Position, requests: &Sender<Request>) {
@@ -672,9 +673,6 @@ impl App {
         self.typing = field;
         if field {
             return;
-        }
-        if let Some(section) = self.hits.tab(at) {
-            return self.switch(section);
         }
         if let Some(chip) = self.hits.chip(at) {
             return self.choose_chip(chip);
@@ -708,6 +706,181 @@ mod tests {
             status: status.into(),
             ..Container::default()
         }
+    }
+
+    #[test]
+    fn each_panel_keeps_one_section_and_a_top_anchored_toolbar() -> Result<()> {
+        let (tx, rx) = channel();
+        for section in Section::ALL {
+            let mut app = App::new(section);
+            let mut terminal = Terminal::new(TestBackend::new(100, 24))?;
+            for (width, height) in [(100, 24), (45, 12), (18, 8), (3, 3), (1, 1), (100, 24)] {
+                terminal.backend_mut().resize(width, height);
+                terminal.draw(|frame| view::draw(frame, &mut app))?;
+                let field = app
+                    .hits
+                    .search
+                    .ok_or_else(|| anyhow::anyhow!("missing search field"))?;
+                assert_eq!((field.x, field.y), (0, 0));
+                if width >= 45 {
+                    let first: String = terminal.backend().buffer().content[..usize::from(width)]
+                        .iter()
+                        .map(|cell| cell.symbol())
+                        .collect();
+                    assert!(first.contains(search::placeholder(section)), "{first}");
+                    assert!(!first.contains("Docker  Disks"));
+                }
+                for key in [
+                    KeyCode::Right,
+                    KeyCode::Left,
+                    KeyCode::BackTab,
+                    KeyCode::Char('1'),
+                    KeyCode::Char('4'),
+                ] {
+                    app.press(key, &tx);
+                }
+                assert_eq!(app.section(), section);
+            }
+        }
+        assert!(rx.try_recv().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn resizing_cancels_a_pending_tap_and_keeps_the_selected_identity() -> Result<()> {
+        let (tx, rx) = channel();
+        let mut app = App::new(Section::Docker);
+        app.apply(Update::Docker(Ok(vec![
+            container("first", "first", "running"),
+            container("second", "second", "running"),
+        ])));
+        let mut terminal = Terminal::new(TestBackend::new(100, 24))?;
+        terminal.draw(|frame| view::draw(frame, &mut app))?;
+        let target = app.hits.rows[1].0;
+        let at = Position::new(target.x, target.y);
+        app.pointer.press(at);
+        terminal.backend_mut().resize(45, 12);
+        terminal.draw(|frame| view::draw(frame, &mut app))?;
+        let (column, row) = (at.x, at.y);
+        app.mouse(
+            MouseEvent {
+                kind: MouseEventKind::Up(MouseButton::Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            },
+            &tx,
+        );
+        assert_eq!(
+            app.selected_container().map(|c| c.id.as_str()),
+            Some("first")
+        );
+        assert!(!app.expanded);
+        assert!(rx.try_recv().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn docker_columns_fill_the_width_without_shifting_on_data_refresh() -> Result<()> {
+        let mut app = App::new(Section::Docker);
+        let mut terminal = Terminal::new(TestBackend::new(100, 12))?;
+        let mut headers = Vec::new();
+        for name in [
+            "db",
+            "a-very-long-container-name-that-would-change-a-content-sized-column",
+        ] {
+            app.apply(Update::Docker(Ok(vec![container(
+                "same-id", name, "running",
+            )])));
+            terminal.draw(|frame| view::draw(frame, &mut app))?;
+            let line: String = terminal.backend().buffer().content[100..200]
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            headers.push(line);
+            assert_eq!(
+                app.hits.body.map(|body| (body.x, body.y, body.width)),
+                Some((0, 2, 100))
+            );
+        }
+        assert_eq!(headers[0], headers[1]);
+        assert!(
+            headers[0].find("State").unwrap_or_default() > 60,
+            "{}",
+            headers[0]
+        );
+        assert!(
+            headers[0].find("ID").unwrap_or_default() > 80,
+            "{}",
+            headers[0]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn disks_and_services_keep_rows_and_controls_at_the_top() -> Result<()> {
+        let disk = Disk {
+            id: "disk0".into(),
+            name: "disk0".into(),
+            size: Some("500 GB".into()),
+            status: "healthy".into(),
+            nodes: vec![utils::disks::DiskNode {
+                name: "volume".into(),
+                size: Some("200 GB".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let service = ServiceItem {
+            id: "worker".into(),
+            name: "worker.service".into(),
+            status: "active".into(),
+            description: Some("Background worker".into()),
+            load_state: None,
+            sub_state: None,
+            unit_file_state: None,
+            error: None,
+        };
+        for (section, update, header, row) in [
+            (
+                Section::Disks,
+                Update::Disks(Ok(vec![disk])),
+                "Disk",
+                "disk0",
+            ),
+            (
+                Section::Services,
+                Update::Services(Ok(vec![service])),
+                "Service",
+                "worker",
+            ),
+        ] {
+            let mut app = App::new(section);
+            app.apply(update);
+            let mut terminal = Terminal::new(TestBackend::new(90, 24))?;
+            for (width, height) in [(90, 24), (42, 10), (90, 24)] {
+                terminal.backend_mut().resize(width, height);
+                terminal.draw(|frame| view::draw(frame, &mut app))?;
+                let buffer = terminal.backend().buffer();
+                let line = |y: usize| -> String {
+                    buffer.content[y * usize::from(width)..(y + 1) * usize::from(width)]
+                        .iter()
+                        .map(|cell| cell.symbol())
+                        .collect()
+                };
+                assert!(line(1).contains(header), "{}", line(1));
+                assert!(line(2).contains(row), "{}", line(2));
+                assert_eq!(
+                    app.hits.body.map(|body| (body.x, body.y, body.width)),
+                    Some((0, 2, width))
+                );
+                assert_eq!(
+                    buffer.content[2 * usize::from(width)].fg,
+                    ratatui::style::Color::Yellow
+                );
+            }
+        }
+        Ok(())
     }
 
     #[test]

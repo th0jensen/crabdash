@@ -28,7 +28,7 @@ impl Resume {
         }
     }
 
-    /// Reports `crabdash-tui SECTION` when the section changes.
+    /// Reports `crabdash-tui SECTION` for the pane’s fixed section.
     pub fn send(&mut self, out: &mut impl Write, section: Section) -> io::Result<()> {
         if self.shown == Some(section) {
             return Ok(());
