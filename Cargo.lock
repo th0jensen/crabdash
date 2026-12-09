@@ -83,7 +83,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "app"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "ashpd 0.11.1",
@@ -1325,7 +1325,7 @@ dependencies = [
 
 [[package]]
 name = "crabdash"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "app",
  "embed-resource",
@@ -1336,7 +1336,7 @@ dependencies = [
 
 [[package]]
 name = "crabdash-machines"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "async-ssh2-lite",
@@ -1359,7 +1359,7 @@ dependencies = [
 
 [[package]]
 name = "crabdash-services"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "crabdash-utils",
@@ -1369,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "crabdash-tui"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "base64",
@@ -1387,7 +1387,7 @@ dependencies = [
 
 [[package]]
 name = "crabdash-utils"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "plist",
